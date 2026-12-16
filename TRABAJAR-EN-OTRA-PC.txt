@@ -28,7 +28,7 @@ la interfaz tiene nombres largos y anidados.
 1. QUE NECESITAS INSTALADO
 -------------------------------------------------------------------------------
 
-  Python 3.10 a 3.13          https://python.org        (obligatorio)
+  Python 3.11 a 3.14          https://python.org        (obligatorio)
   Git                         https://git-scm.com       (obligatorio)
   Node.js 24                  https://nodejs.org        (solo si tocas la interfaz)
   Claude Code                 https://claude.com/claude-code
@@ -40,11 +40,10 @@ Comprueba que esten:
   git --version
   node --version
 
-OJO CON LA VERSION DE PYTHON. Tiene que ser 3.13 o anterior. Con 3.14 la
-instalacion falla: uv.lock fija una version de numpy que no publica wheel para
-3.14, asi que uv intenta compilarlo, no puede, y el entorno se queda VACIO --
-la app arranca con "No module named 'uvicorn'" o parecido. install.py ya lo
-comprueba y se para antes de descargar nada.
+OJO CON LA VERSION DE PYTHON. Tiene que estar entre 3.11 y 3.14. Fuera de ese
+rango la instalacion falla y el entorno se queda VACIO -- la app arranca con
+"No module named 'uvicorn'" o parecido. install.py ya lo comprueba y se para
+antes de descargar nada.
 
 Y no uses `uv python install` para conseguir una version buena: los Python que
 uv descarga no estan firmados por la PSF, y Smart App Control los bloquea.
@@ -67,7 +66,7 @@ Instala uv y las dependencias:
 
   python -m pip install --upgrade uv
   uv sync --extra dev --extra desktop
-  .venv\Scripts\camoufox fetch
+  .venv\Scripts\camoucat fetch
 
 El extra "dev" trae pytest, ruff y mypy. El extra "desktop" trae pywebview, que
 es lo que da la ventana propia en vez de una pestana del navegador.
@@ -232,7 +231,7 @@ con esta linea:
 (d) SI WINDOWS DICE "part of this app has been blocked"
 
     Es Smart App Control de Windows 11, no la app. camoufox-pm.exe y
-    camoufox.exe no los distribuye nadie: pip y uv los FABRICAN en tu maquina a
+    camoucat.exe no los distribuye nadie: pip y uv los FABRICAN en tu maquina a
     partir de un stub, asi que son binarios sin firmar y sin reputacion, que es
     justo lo que SAC veta (eventos CodeIntegrity 3033/3077/3118). El python.exe
     y el pythonw.exe del mismo venv SI estan firmados por la Python Software
@@ -308,7 +307,7 @@ las opciones de curl. Si necesitas curl de verdad, escribe curl.exe
   cd C:\dev\camoufox
   python -m pip install --upgrade uv
   uv sync --extra dev --extra desktop
-  .venv\Scripts\camoufox fetch
+  .venv\Scripts\camoucat fetch
   git config user.name  "iamrocan"
   git config user.email "60199671+iamrocan@users.noreply.github.com"
   gh auth login

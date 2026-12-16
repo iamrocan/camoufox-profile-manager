@@ -393,7 +393,7 @@ class Profile(BaseModel):
             # used by tooling that has no camoufox installed, and a missing
             # addon is not a reason to fail to describe a profile.
             try:
-                from camoufox import DefaultAddons
+                from camoucat import DefaultAddons
 
                 options["exclude_addons"] = [DefaultAddons.UBO]
             except ImportError:  # pragma: no cover - only without camoufox

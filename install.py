@@ -40,14 +40,17 @@ from pathlib import Path
 REPO_URL = "https://github.com/iamrocan/camoufox-profile-manager.git"
 ZIP_URL = "https://github.com/iamrocan/camoufox-profile-manager/archive/refs/heads/main.zip"
 SHORTCUT_NAME = "Camoufox Profile Manager"
-MIN_PYTHON = (3, 10)
-# The newest Python uv.lock has wheels for. numpy, which camoufox and fpgen both
-# pull in, publishes no wheel for 3.14 at the locked 2.2.6, so uv falls back to
-# building it from source -- which fails on a machine with no C toolchain and
-# leaves the environment with nothing installed in it. Checked before anything
-# is downloaded, because otherwise the failure surfaces minutes later as a
-# compiler error that names neither Python nor numpy as the problem.
-MAX_PYTHON = (3, 13)
+MIN_PYTHON = (3, 11)
+# The newest Python both the lock and camoucore have. camoucore requires
+# <3.15; numpy, which camoucat and fpgen both pull in, publishes cp314 wheels
+# at the locked 2.4.6, so 3.14 now resolves without a compiler. The cap stays
+# because the failure it prevents is nasty: without a wheel uv falls back to
+# building from source, which fails on a machine with no C toolchain and leaves
+# the environment with nothing installed in it, surfacing minutes later as a
+# compiler error that names neither Python nor numpy.
+#
+# Raise it when camoucore's own ceiling moves and the lock's numpy follows.
+MAX_PYTHON = (3, 14)
 
 IS_WINDOWS = os.name == "nt"
 
@@ -365,15 +368,15 @@ def sync_dependencies(uv: list[str], target: Path) -> None:
 
 
 def fetch_browser(target: Path) -> None:
-    step("Descargando el navegador Camoufox")
-    info("Son unos 200 MB y se guardan en la caché del usuario, fuera de esta carpeta.")
-    camoufox = venv_bin(target, "camoufox")
-    if not camoufox.exists():
+    step("Descargando el navegador Camoucat")
+    info("Son más de 1 GB y se guardan en la caché del usuario, fuera de esta carpeta.")
+    camoucat = venv_bin(target, "camoucat")
+    if not camoucat.exists():
         die(
-            f"no se encontró {camoufox}",
+            f"no se encontró {camoucat}",
             hint="La instalación de dependencias no terminó bien. Vuelve a ejecutar el script.",
         )
-    run([str(camoufox), "fetch"], cwd=target, what="camoufox fetch")
+    run([str(camoucat), "fetch"], cwd=target, what="camoucat fetch")
 
 
 # --- verification ------------------------------------------------------------
@@ -819,7 +822,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--no-browser", action="store_true",
-        help="No descargar el navegador Camoufox (hazlo luego con: camoufox fetch)",
+        help="No descargar el navegador (hazlo luego con: camoucat fetch)",
     )
     parser.add_argument(
         "--no-shortcut", action="store_true",
@@ -870,7 +873,7 @@ def main() -> None:
 
     if args.no_browser:
         step("Omitiendo la descarga del navegador (--no-browser)")
-        info("Cuando lo necesites: .venv\\Scripts\\camoufox.exe fetch")
+        info("Cuando lo necesites: .venv\\Scripts\\camoucat.exe fetch")
     else:
         fetch_browser(target)
 

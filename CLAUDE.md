@@ -5,6 +5,12 @@ has not seen it before. Claude Code's memory and `.claude/` do not travel:
 memory lives outside the repository and `.claude/` is ignored, so anything
 worth knowing on the next machine has to be written down here.
 
+The launcher this drives is **camoucat**, which is Camoufox renamed: same
+author, same project, new name and new package since December 2026. The
+`camoufox` package on PyPI is deprecated and says so in its own summary. Our
+package, our folders and our executable are still called `camoufox_pm` and
+`camoufox-pm`: renaming those would move every install's paths for no gain.
+
 This is a fork of [polyackiy/camoufox-profile-manager](https://github.com/polyackiy/camoufox-profile-manager)
 with a Spanish/English interface, a per-profile proxy pause, a clear-browser-data
 action, a per-profile uBlock toggle, and `install.py`. `origin` is the fork and
@@ -16,16 +22,19 @@ action, a per-profile uBlock toggle, and `install.py`. `origin` is the fork and
 git clone https://github.com/iamrocan/camoufox-profile-manager.git
 cd camoufox-profile-manager
 uv sync --extra dev --extra desktop     # dev brings pytest, ruff, mypy
-.venv/Scripts/camoufox fetch            # the browser itself, ~200 MB
+.venv/Scripts/camoucat fetch            # the browser itself, ~1.3 GB
 ```
 
-**Python 3.10 to 3.13**, despite `requires-python = ">=3.10"`. `uv.lock` pins
-numpy 2.2.6, which camoufox and fpgen both pull in and which ships no wheel for
-3.14; uv then tries to build it from source, fails, and leaves the environment
-with nothing in it. The app comes up with `No module named 'uvicorn'`, which
-names neither Python nor numpy, so it is worth recognising. `install.py` checks
-this before downloading anything and `MAX_PYTHON` is where the cap lives --
-raise it when the lock moves to a numpy that has the wheels.
+**Python 3.11 to 3.14.** The floor is camoucore's (`>=3.11`); the ceiling is
+its `<3.15` and the lock's numpy, which at 2.4.6 does publish cp314 wheels. The
+3.13 cap that used to be here was numpy 2.2.6's, and it is gone with the
+migration. `install.py` checks this before downloading anything, and
+`MAX_PYTHON` is where it lives.
+
+Worth recognising if the check is ever bypassed: a Python with no wheel makes
+uv build numpy from source, which fails without a C toolchain and leaves the
+environment with nothing in it. The app then comes up with
+`No module named 'uvicorn'`, which names neither Python nor numpy.
 
 Get that Python from python.org, not from `uv python install`: the interpreters
 uv downloads are not PSF-signed, and Smart App Control blocks them.
@@ -116,7 +125,7 @@ manager. Changing only `web/src` plus a rebuild does not.
 
 ## Smart App Control blocks the console scripts
 
-On Windows 11 with Smart App Control on, `camoufox-pm.exe` and `camoufox.exe`
+On Windows 11 with Smart App Control on, `camoufox-pm.exe` and `camoucat.exe`
 are blocked: "part of this app has been blocked", or in a console *"Una
 directiva de Control de aplicaciones bloqueo este archivo"*, with CodeIntegrity
 3033/3077/3118 in the event log. Neither pip nor uv ships those files; they
@@ -152,7 +161,7 @@ call from it is an ordinary call. Do not reach for PowerShell here again.
 ### SAC and this app cannot both run
 
 Everything above keeps *our* code on signed binaries. It does not save the
-browser. `camoufox.exe` is a third-party Firefox build and is **NotSigned**, so
+browser. `camoucat.exe` is a third-party Firefox build and is **NotSigned**, so
 on a machine with SAC on, launching a profile is blocked however the manager
 got started. The manager opens, the interface works, and the browser never
 appears.
@@ -224,14 +233,14 @@ pull that adds an import without the package behind it leaves a manager that
 will not boot, which is worse than the state before the pull.
 
 The browser is checked **after** the code, on purpose. A pull that moves
-camoufox moves the build it pairs with, so asking first would answer about the
+camoucat moves the build it pairs with, so asking first would answer about the
 version being replaced.
 
-**The target is the paired build, not the newest one.** camoufox stamps each of
+**The target is the paired build, not the newest one.** camoucat stamps each of
 its releases with the browser build it was built and tested against --
-`camoufox.browser_pin.load_pin()` reads it -- and launching any other build
-makes camoufox warn that *"other builds may not be compatible"* and tell you to
-run `camoufox set --release`. The fingerprint patches are built against a
+`camoucat.browser_pin.load_pin()` reads it -- and launching any other build
+makes camoucat warn that *"other builds may not be compatible"* and tell you to
+run `camoucat set --release`. The fingerprint patches are built against a
 particular browser, so an antidetect browser running an untested combination is
 the wrong kind of unusual. The browser therefore moves when the *package* moves
 (`git pull` plus `uv sync`), and prelaunch keeps the two in step rather than
@@ -242,13 +251,13 @@ stable and left the install two releases ahead of its package.
 So "is our browser the latest?" is the wrong question to optimise for. Being
 behind the newest release is the normal, intended state.
 
-### Updating the browser means updating camoufox
+### Updating the browser means updating camoucat
 
 There is no separate browser update, and no version of this to pick by hand.
 The pin moves when the package moves, so the whole operation is:
 
 ```bash
-uv lock --upgrade-package camoufox
+uv lock --upgrade-package camoucat
 uv run --extra dev --extra desktop pytest -q
 ```
 
@@ -256,27 +265,25 @@ and the launcher fetches the matching build on the next launch. Run the tests
 before committing the lock, because the browser is where the fingerprinting
 lives and the suite is what notices.
 
-**0.5.9 was held back for exactly that reason (checked 2026-11-08).** It pairs
-with 158.0.1-beta.41 and resolves cleanly -- only camoufox moves in the lock,
-and `playwright <1.63` leaves our own `<1.61` cap binding -- but
-`test_the_two_local_origins_are_different_sites` fails on it, and not
-intermittently:
+**The canvas regression that held this at camoufox 0.5.7 is fixed.** On
+camoufox 0.5.9 / browser 158, `test_the_two_local_origins_are_different_sites`
+failed consistently -- canvas randomisation went from per site per session to
+changing on every read, which announces that it is randomised, the opposite of
+the job. On camoucat 0.5.12 / browser 159.0-beta.48 that test passes. If it
+ever comes back, `stable_canvas` is the per-profile mitigation.
 
-```
-the same site drifted inside one session: c89986f233bcc95e vs 18783082dfefe009
-```
+Note that `get_active_path()` returns the build matching the pin and `None`
+when it is absent, so after a package upgrade the browser cannot launch at all
+until the paired build is fetched. "No active path" means "what is installed is
+unusable", not "nothing is installed".
 
-Canvas randomisation is per site per session on 156, and on 158 it changes on
-every read. That matters here more than a failing test usually would: a real
-browser hands the same site the same canvas twice in one session, so a canvas
-that moves every time it is read announces that it is randomised. `stable_canvas`
-still works and still pins it per profile, which is the mitigation if this is
-ever taken anyway. Re-check when 0.5.10 lands.
-
-Note too that 0.5.9 changed `get_active_path()` to return the build matching the
-pin and `None` when it is absent -- so after a package upgrade the browser
-cannot launch at all until the paired build is fetched, and "no active path"
-means "what is installed is unusable", not "nothing is installed".
+**camoucat finds the old folders on purpose.** Its `Product` carries
+`aliases=('camoufox',)`, so `INSTALL_DIR` on a machine that ever had camoufox
+stays `%LOCALAPPDATA%\camoufox\camoufox\Cache` and the browser builds land
+beside the old ones. That is good for an upgrade and bad for a sandbox:
+redirecting `LOCALAPPDATA` does **not** isolate a second install, which was
+measured. `CAMOUCAT_EXECUTABLE_PATH` (falling back to `CAMOUFOX_*`) is what
+points a launch at a specific build without touching the managed directory.
 
 Three things about it are load-bearing rather than incidental:
 
@@ -290,7 +297,7 @@ far longer than anyone waits for a window.
 is a 1.3 GB download; doing that invisibly is indistinguishable from a shortcut
 that does nothing, which this project has already lost days to. So when there is
 something to fetch, prelaunch re-runs itself with `--run-update` in a **new
-console window** that says what is happening and shows camoufox's own progress
+console window** that says what is happening and shows camoucat's own progress
 bar, and that window launches the manager when it is done.
 
 **It starts the manager detached.** `DETACHED_PROCESS` plus a new process group.
@@ -300,7 +307,16 @@ later. Detaching leaves the manager without a console, so its output goes to
 `data/manager.log` instead of at handles that are not there; a shortcut-launched
 manager previously logged nowhere at all.
 
-`camoufox set --release` and `camoufox set <repo>/<channel>` **do not download
+### Addons are inside the build now
+
+camoucat bundles its default addons (uBlock Origin) inside each browser build
+and downloads none: `addons.get_addon_path` takes an `executable_path` and
+reads from the build. There is no shared addons directory and no
+`download_and_extract` to borrow any more, which is why `core/dark_reader.py`
+fetches and unpacks the extension itself, into `data/addons` beside the profile
+database. Ours to keep working the next time upstream moves its own addons.
+
+`camoucat set --release` and `camoucat set <repo>/<channel>` **do not download
 anything.** They write `config.json` and return; only the form that names a
 version reaches the install path, and `fetch` is the half that puts a build on
 disk. Worse, it drops `active_version` on
@@ -334,7 +350,7 @@ and run it for real once.
 To put a machine back together after an interrupted or half-done update:
 
 ```bash
-.venv/Scripts/python.exe -m camoufox fetch
+.venv/Scripts/python.exe -m camoucat fetch
 ```
 
 **The consequence worth knowing:** updating the browser does not touch pinned

@@ -11,7 +11,7 @@ Run with:  uv run pytest -m browser
 import hashlib
 
 import pytest
-from camoufox import AsyncCamoufox
+from camoucat import AsyncCamoucat
 
 from camoufox_pm.core import fingerprint_store
 from camoufox_pm.core.models import BrowserSettings, Profile, ProxyConfig, ProxyType
@@ -35,7 +35,7 @@ async def observe(options, user_data_dir):
     launch = offline_launch(options)
     launch["headless"] = True
     launch["user_data_dir"] = str(user_data_dir)
-    async with AsyncCamoufox(**launch) as browser:
+    async with AsyncCamoucat(**launch) as browser:
         page = await browser.new_page()
         await page.goto("about:blank")
         return await page.evaluate(IDENTITY)
@@ -131,7 +131,7 @@ async def read_canvases(options, user_data_dir, *urls):
     launch = offline_launch(options)
     launch["headless"] = True
     launch["user_data_dir"] = str(user_data_dir)
-    async with AsyncCamoufox(**launch) as browser:
+    async with AsyncCamoucat(**launch) as browser:
         page = await browser.new_page()
         seen = []
         for url in urls:
@@ -253,7 +253,7 @@ async def test_the_pinned_machine_decides_the_operating_system_a_page_reads(tmp_
     launch = offline_launch(pinned_options(profile))
     launch["headless"] = True
     launch["user_data_dir"] = str(tmp_path / "preset")
-    async with AsyncCamoufox(**launch) as browser:
+    async with AsyncCamoucat(**launch) as browser:
         page = await browser.new_page()
         # Read by the page itself: automation's world is not what a site gets.
         await page.set_content(

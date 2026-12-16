@@ -154,7 +154,7 @@ def resolve(launch_options: dict[str, Any], preset: dict[str, Any] | None = None
     the browser still launches, it just keeps generating a fingerprint per run.
     """
     try:
-        from camoufox.utils import launch_options as camoufox_launch_options
+        from camoucat.utils import launch_options as camoufox_launch_options
     except ImportError:  # pragma: no cover - exercised only without camoufox
         logger.warning("Camoufox is not installed; cannot pin a fingerprint")
         return {}
@@ -217,10 +217,10 @@ def _catalogue_version() -> Any:
     — but the presets themselves ship inside the Python package, so the catalogue
     must not disappear just because the browser has not been fetched yet.
     """
-    from camoufox.fingerprints import PRESETS_V150_MIN_FF
+    from camoucat.fingerprints import PRESETS_V150_MIN_FF
 
     try:
-        from camoufox.pkgman import installed_verstr
+        from camoucat.pkgman import installed_verstr
 
         return installed_verstr()
     except Exception:  # noqa: BLE001 - the browser may not be installed yet
@@ -231,7 +231,7 @@ def _catalogue_version() -> Any:
 def _presets_for(version: Any) -> dict[str, list[dict[str, Any]]]:
     """Load the bundled presets for a Firefox version, keyed by operating system."""
     try:
-        from camoufox.fingerprints import load_presets
+        from camoucat.fingerprints import load_presets
 
         data = load_presets(version)
     except Exception as exc:  # noqa: BLE001 - presets are optional
@@ -299,7 +299,7 @@ def browser_major(fingerprint: dict[str, Any] | None) -> int | None:
 def installed_major() -> int | None:
     """The Firefox major version of the browser on disk."""
     try:
-        from camoufox.pkgman import installed_verstr
+        from camoucat.pkgman import installed_verstr
 
         match = re.match(r"(\d+)", installed_verstr())
         return int(match.group(1)) if match else None
@@ -348,7 +348,7 @@ def can_resolve() -> bool:
     listed before ``camoufox fetch`` has run, while pinning cannot.
     """
     try:
-        from camoufox.pkgman import installed_verstr
+        from camoucat.pkgman import installed_verstr
 
         return bool(installed_verstr())
     except Exception:  # noqa: BLE001 - any failure means it is not usable

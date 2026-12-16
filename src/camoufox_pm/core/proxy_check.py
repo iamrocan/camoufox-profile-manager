@@ -19,6 +19,7 @@ the profile would tell a page.
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import ssl
 import time
 from dataclasses import dataclass, field
@@ -29,7 +30,7 @@ from urllib.parse import quote
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
-from camoufox.ip import valid_ipv4, valid_ipv6
+from camoucat.ip import valid_ipv6
 from loguru import logger
 
 from .models import (
@@ -177,7 +178,7 @@ def locate(ip: str) -> ProxyLocation:
     address, so the caller can still report a working proxy it cannot place.
     """
     try:
-        from camoufox.geolocation import get_geolocation
+        from camoucore.geolocation import get_geolocation
     except ImportError as exc:  # pragma: no cover - the geoip extra is a hard dependency
         raise LocationUnavailable(str(exc)) from exc
 
@@ -298,6 +299,20 @@ async def resolve_exit_ip(
             return answer, int((time.monotonic() - started) * 1000)
 
     raise ConnectionError(_readable(last_error))
+
+
+def valid_ipv4(value: str) -> bool:
+    """Whether `value` is a plain IPv4 address.
+
+    Ours since camoucat stopped exporting it. ipaddress rejects what a proxy
+    endpoint might answer instead -- a hostname, an error page, an empty line --
+    which is exactly what the callers are guarding against.
+    """
+    try:
+        ipaddress.IPv4Address(value)
+    except ValueError:
+        return False
+    return True
 
 
 def _readable(error: Exception | None) -> str:

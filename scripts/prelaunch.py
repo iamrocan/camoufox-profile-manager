@@ -282,7 +282,7 @@ def asset_size_of(full_string: str) -> int:
     nicety rather than the update, and the launch path stays off the network.
     """
     try:
-        from camoufox.multiversion import load_repo_cache
+        from camoucat.multiversion import load_repo_cache
 
         for repo in load_repo_cache().get("repos", []):
             for item in repo.get("versions", []):
@@ -302,11 +302,11 @@ def find_update() -> tuple[str, str, int] | None:
     that cannot answer must not stop the app opening.
     """
     try:
-        from camoufox.browser_pin import load_pin
-        from camoufox.multiversion import get_active_path
-        from camoufox.pkgman import Version
+        from camoucat.browser_pin import load_pin
+        from camoucat.multiversion import get_active_path
+        from camoucat.pkgman import Version
     except Exception as exc:  # noqa: BLE001 - a missing dependency is "no update"
-        log(f"check: camoufox no importable ({exc.__class__.__name__})")
+        log(f"check: camoucat no importable ({exc.__class__.__name__})")
         return None
 
     try:
@@ -336,7 +336,7 @@ def find_update() -> tuple[str, str, int] | None:
         # launched. Say which build that is: "ninguno" sends someone looking
         # for an empty directory that is not empty.
         try:
-            from camoufox.multiversion import list_installed
+            from camoucat.multiversion import list_installed
 
             others = [b.path.name for b in list_installed()]
             if others:
@@ -356,8 +356,8 @@ def find_update() -> tuple[str, str, int] | None:
 def installed_build() -> str | None:
     """The build that is actually on disk and active, or None."""
     try:
-        from camoufox.multiversion import get_active_path
-        from camoufox.pkgman import Version
+        from camoucat.multiversion import get_active_path
+        from camoucat.pkgman import Version
 
         active = get_active_path()
         if active is None or not active.is_dir():
@@ -385,8 +385,8 @@ def update_browser(dry_run: bool = False) -> bool:
     version returned while leaving nothing installed.
     """
     steps = [
-        [interpreter(console=True), "-m", "camoufox", "set", "--release"],
-        [interpreter(console=True), "-m", "camoufox", "fetch"],
+        [interpreter(console=True), "-m", "camoucat", "set", "--release"],
+        [interpreter(console=True), "-m", "camoucat", "fetch"],
     ]
 
     if dry_run:
@@ -442,9 +442,9 @@ def prune_old_builds() -> tuple[int, int]:
     not fully exited -- should not keep the others.
     """
     try:
-        from camoufox.multiversion import list_installed, remove_version
+        from camoucat.multiversion import list_installed, remove_version
     except Exception as exc:  # noqa: BLE001
-        log(f"prune: camoufox no importable ({exc.__class__.__name__})")
+        log(f"prune: camoucat no importable ({exc.__class__.__name__})")
         return 0, 0
 
     removed = 0
@@ -645,7 +645,7 @@ def main() -> int:
         print(f"Emparejada : {wanted}")
         print(f"Descarga   : {size / 1e9:.2f} GB")
         try:
-            from camoufox.multiversion import list_installed
+            from camoucat.multiversion import list_installed
 
             stale = [item for item in list_installed() if not item.is_active]
             print(f"Versiones antiguas que se purgarian: {len(stale)}")
