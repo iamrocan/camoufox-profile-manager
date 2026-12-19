@@ -421,6 +421,19 @@ class Profile(BaseModel):
     # exposes it so a client editing a form can pass back the version it loaded.
     row_version: int = 0
 
+    def effective_proxy(self) -> ProxyConfig | None:
+        """The proxy as this launch should use it.
+
+        The one place the drawn port is substituted, so the launch options, the
+        local relay and the proxy check cannot disagree about which port is
+        current. A copy: the stored proxy is left exactly as configured.
+        """
+        if self.proxy is None:
+            return None
+        if self.proxy.sticky and self.sticky_port:
+            return self.proxy.model_copy(update={"port": self.sticky_port})
+        return self.proxy
+
     def get_storage_path(self, base_path: str = "data/profiles") -> str:
         """Return (and lazily assign) the on-disk path for this profile's data."""
         if not self.storage_path:
@@ -495,7 +508,7 @@ class Profile(BaseModel):
             except ImportError:  # pragma: no cover - only without camoufox
                 pass
         if self.proxy and not self.proxy_paused:
-            options["proxy"] = self.proxy.to_camoufox_format()
+            options["proxy"] = self.effective_proxy().to_camoufox_format()
         elif self.proxy and self.proxy_paused:
             # Omitting `proxy` from the launch options is not enough: Firefox
             # persists network.proxy.* in prefs.js between launches, so a

@@ -1211,7 +1211,7 @@ class ProfileManager:
             #
             # Credentials stop at this process as a side effect: the browser
             # is handed a loopback address with no auth on it.
-            upstream = local_proxy.upstream_from_config(profile.proxy)
+            upstream = local_proxy.upstream_from_config(profile.effective_proxy())
             if upstream is not None:
                 port = await self.local_proxies.start(
                     profile_id, upstream, paused=bool(profile.proxy_paused)

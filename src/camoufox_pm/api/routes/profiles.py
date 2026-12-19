@@ -411,7 +411,7 @@ async def check_profile_proxy(profile_id: str):
     if not profile:
         raise HTTPException(status_code=404, detail=f"Profile with ID {profile_id} not found")
 
-    result = await proxy_check.check(profile.proxy, profile.browser_settings)
+    result = await proxy_check.check(profile.effective_proxy(), profile.browser_settings)
 
     # Kept on the profile so the list can show this answer later. A check the
     # user asked for is the only thing that writes it — nothing here polls.
