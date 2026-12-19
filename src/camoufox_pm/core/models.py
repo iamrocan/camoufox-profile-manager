@@ -507,8 +507,8 @@ class Profile(BaseModel):
                 options["exclude_addons"] = [DefaultAddons.UBO]
             except ImportError:  # pragma: no cover - only without camoufox
                 pass
-        if self.proxy and not self.proxy_paused:
-            options["proxy"] = self.effective_proxy().to_camoufox_format()
+        if (proxy := self.effective_proxy()) and not self.proxy_paused:
+            options["proxy"] = proxy.to_camoufox_format()
         elif self.proxy and self.proxy_paused:
             # Omitting `proxy` from the launch options is not enough: Firefox
             # persists network.proxy.* in prefs.js between launches, so a
