@@ -6,8 +6,19 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from camoufox_pm.core.models import Profile, ProfileStatus, ProxyCheckRecord
+from camoufox_pm.core.models import (
+    FingerprintMode,
+    Profile,
+    ProfileStatus,
+    ProxyCheckRecord,
+)
 from camoufox_pm.core.proxy_check import Level, ProxyCheckResult
+
+
+class FingerprintModeRequest(BaseModel):
+    """Body for PUT /profiles/{id}/fingerprint-mode."""
+
+    mode: FingerprintMode
 
 
 class ProfileCreateRequest(BaseModel):
@@ -21,6 +32,17 @@ class ProfileCreateRequest(BaseModel):
     proxy_config: dict[str, Any] | None = Field(None, description="Proxy configuration")
     notes: str | None = Field(None, max_length=1000, description="Notes")
     generate_fingerprint: bool = Field(True, description="Generate a fingerprint")
+    fingerprint_mode: FingerprintMode = Field(
+        FingerprintMode.PINNED,
+        description=(
+            "How this profile picks the machine it presents. 'pinned' (the default) "
+            "resolves one device and replays it every launch. 'random_os' draws a "
+            "different captured real device on each launch, keeping the profile's "
+            "OS; 'random_all' lets the OS vary too. The random modes leave the "
+            "stored pin alone, so switching back returns the profile to the "
+            "machine it had."
+        ),
+    )
     fingerprint_preset: str | None = Field(
         None,
         description=(
@@ -157,6 +179,17 @@ class ProfileResponse(BaseModel):
             "Toggled from POST /profiles/{id}/ublock/toggle."
         ),
     )
+    fingerprint_mode: FingerprintMode = Field(
+        FingerprintMode.PINNED,
+        description=(
+            "How this profile picks the machine it presents. 'pinned' (the default) "
+            "resolves one device and replays it every launch. 'random_os' draws a "
+            "different captured real device on each launch, keeping the profile's "
+            "OS; 'random_all' lets the OS vary too. The random modes leave the "
+            "stored pin alone, so switching back returns the profile to the "
+            "machine it had."
+        ),
+    )
     force_dark_mode: bool = Field(
         True,
         description=(
@@ -222,6 +255,7 @@ class ProfileResponse(BaseModel):
             proxy_paused=profile.proxy_paused,
             ublock_disabled=profile.ublock_disabled,
             force_dark_mode=profile.force_dark_mode,
+            fingerprint_mode=profile.fingerprint_mode,
             startup_url=profile.startup_url,
             storage_path=profile.storage_path,
             notes=profile.notes,

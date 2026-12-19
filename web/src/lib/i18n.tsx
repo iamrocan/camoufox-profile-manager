@@ -127,6 +127,16 @@ const en = {
   'darkMode.disabledBody':
     '{name} will open sites as they come from the next launch, and without the Dark Reader extension.',
   'darkMode.toggleFailed': 'Could not change the dark mode setting',
+  'fingerprintMode.label': 'Machine',
+  'fingerprintMode.pinned': 'Always the same machine',
+  'fingerprintMode.randomOs': 'A new machine each launch (same OS)',
+  'fingerprintMode.randomAll': 'A new machine each launch (any OS)',
+  'fingerprintMode.hint':
+    'Pinned keeps one device so the profile is recognisable across sessions. The random modes draw a different real device every launch, which breaks that on purpose: nothing ties one run to the next. The pinned machine is kept either way, so switching back returns this profile to it.',
+  'fingerprintMode.changed': 'Machine mode changed',
+  'fingerprintMode.changedBody': '{name} applies it on the next launch.',
+  'fingerprintMode.failed': 'Could not change the machine mode',
+  'action.fingerprintMode': 'Machine on each launch…',
   'appControl.title': 'Windows is blocking the browser',
   'appControl.body':
     'Smart App Control is on, and the Camoufox browser is an unsigned build, so Windows refuses to start it. There is no way to allow just this app: Smart App Control has no exclusions. Turn it off in Windows Security → App & browser control → Smart App Control. Since the April 2026 update you can turn it back on there too.',
@@ -637,6 +647,16 @@ const es: Record<MessageKey, string> = {
   'darkMode.disabledBody':
     '{name} abrirá los sitios tal como vengan desde el próximo arranque, y sin la extensión Dark Reader.',
   'darkMode.toggleFailed': 'No se pudo cambiar el ajuste de modo oscuro',
+  'fingerprintMode.label': 'Máquina',
+  'fingerprintMode.pinned': 'Siempre la misma máquina',
+  'fingerprintMode.randomOs': 'Una máquina nueva en cada arranque (mismo SO)',
+  'fingerprintMode.randomAll': 'Una máquina nueva en cada arranque (cualquier SO)',
+  'fingerprintMode.hint':
+    'Fijada mantiene un dispositivo, así el perfil es reconocible entre sesiones. Los modos aleatorios sortean un dispositivo real distinto en cada arranque, y eso rompe esa continuidad a propósito: nada enlaza un uso con el siguiente. La máquina fijada se conserva igualmente, así que volver atrás devuelve este perfil a ella.',
+  'fingerprintMode.changed': 'Modo de máquina cambiado',
+  'fingerprintMode.changedBody': '{name} lo aplica en el próximo arranque.',
+  'fingerprintMode.failed': 'No se pudo cambiar el modo de máquina',
+  'action.fingerprintMode': 'Máquina en cada arranque…',
   'appControl.title': 'Windows está bloqueando el navegador',
   'appControl.body':
     'Smart App Control está encendido y el navegador Camoufox es una compilación sin firmar, así que Windows se niega a arrancarlo. No se puede permitir solo esta app: Smart App Control no admite exclusiones. Apágalo en Seguridad de Windows → Control de aplicaciones y explorador → Smart App Control. Desde la actualización de abril de 2026 puedes volver a encenderlo ahí mismo.',

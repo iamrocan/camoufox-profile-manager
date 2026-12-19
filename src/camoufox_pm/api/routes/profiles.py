@@ -24,6 +24,7 @@ from camoufox_pm.api.models.profiles import (
     BrowsersCloseAllResponse,
     ClearGeographyRequest,
     ClearGeographyResponse,
+    FingerprintModeRequest,
     ProfileCloneRequest,
     ProfileCreateRequest,
     ProfileLaunchRequest,
@@ -144,6 +145,7 @@ async def create_profile(request: ProfileCreateRequest):
             generate_fingerprint=request.generate_fingerprint,
             notes=request.notes,
             fingerprint_preset=request.fingerprint_preset,
+            fingerprint_mode=request.fingerprint_mode,
         )
 
         logger.info(f"Created profile: {profile.name} (ID: {profile.id})")
@@ -849,6 +851,37 @@ async def set_profile_startup_url(profile_id: str, body: StartupUrlRequest):
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
         logger.error(f"Failed to set the startup URL for profile {profile_id}: {e}")
+        raise HTTPException(status_code=500, detail=str(e)) from e
+
+
+@router.put(
+    "/profiles/{profile_id}/fingerprint-mode",
+    response_model=ProfileResponse,
+    operation_id="set_profile_fingerprint_mode",
+    summary="Choose whether this profile keeps one machine or draws a new one.",
+    description=(
+        "'pinned' resolves one device and replays it on every launch. "
+        "'random_os' draws a different captured real device each launch, "
+        "keeping the profile's OS; 'random_all' lets the OS vary too. The "
+        "random modes leave the stored pin alone, so switching back to "
+        "'pinned' returns the profile to the machine it had rather than "
+        "drawing it a new one. Takes effect on the next launch."
+    ),
+)
+async def set_profile_fingerprint_mode(profile_id: str, body: FingerprintModeRequest):
+    """Set how this profile picks the machine it presents."""
+    try:
+        profile_manager = get_profile_manager()
+        updated = await profile_manager.set_fingerprint_mode(profile_id, body.mode)
+        return ProfileResponse.from_profile(updated)
+    except HTTPException:
+        raise
+    except StaleWriteError:
+        raise
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except Exception as e:
+        logger.error(f"Failed to set the fingerprint mode for profile {profile_id}: {e}")
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 

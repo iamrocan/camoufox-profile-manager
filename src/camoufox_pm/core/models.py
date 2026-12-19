@@ -62,6 +62,25 @@ class ProxyType(str, Enum):
     SOCKS5 = "socks5"
 
 
+class FingerprintMode(str, Enum):
+    """How a profile decides which machine it presents.
+
+    PINNED is the original behaviour and stays the default: resolve the machine
+    once and replay it, so the profile is the same computer every session. An
+    account watching a profile change hardware between logins is the thing this
+    was built to avoid.
+
+    The two random modes are the opposite trade, for throwaway work: a
+    different real device on every launch, so runs cannot be tied to each other
+    by their hardware. They cost persistence -- nothing recognises the profile
+    across sessions -- which is why they are opt-in and per profile.
+    """
+
+    PINNED = "pinned"  # Same machine every launch (default)
+    RANDOM_OS = "random_os"  # New machine each launch, keeping the profile's OS
+    RANDOM_ALL = "random_all"  # New machine each launch, OS included
+
+
 class WebRTCMode(str, Enum):
     """WebRTC IP spoofing mode."""
 
@@ -311,7 +330,14 @@ class Profile(BaseModel):
     # The machine this profile pretends to be, resolved once on first launch and
     # replayed from then on so the profile does not look like new hardware every
     # session. See core/fingerprint_store.py for what is frozen and what is not.
+    #
+    # Ignored while fingerprint_mode is random: the pin is kept rather than
+    # cleared, so turning randomisation off returns the profile to the machine
+    # it had instead of drawing a new one.
     fingerprint: dict[str, Any] | None = None
+
+    # Whether that pin is used at all. See FingerprintMode.
+    fingerprint_mode: FingerprintMode = FingerprintMode.PINNED
 
     # The last time this profile's proxy was checked, so the list can show it
     # without checking again. Cleared when the proxy changes: an answer from the

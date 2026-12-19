@@ -80,6 +80,7 @@ export interface Profile {
   proxy_paused?: boolean
   ublock_disabled?: boolean
   force_dark_mode?: boolean
+  fingerprint_mode?: 'pinned' | 'random_os' | 'random_all'
   startup_url?: string | null
   storage_path?: string | null
   notes?: string | null
@@ -271,6 +272,13 @@ export const profilesAPI = {
 
   toggleUblock(id: string): Promise<Profile> {
     return request<Profile>(`${API_PREFIX}/profiles/${id}/ublock/toggle`, { method: 'POST' })
+  },
+
+  setFingerprintMode(id: string, mode: string): Promise<Profile> {
+    return request<Profile>(`${API_PREFIX}/profiles/${id}/fingerprint-mode`, {
+      method: 'PUT',
+      body: JSON.stringify({ mode }),
+    })
   },
 
   toggleDarkMode(id: string): Promise<Profile> {

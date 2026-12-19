@@ -19,6 +19,7 @@ from .fingerprint_generator import FingerprintGenerator
 from .leases import ProfileLocked, lease_expired, make_lease_holder
 from .models import (
     BrowserSettings,
+    FingerprintMode,
     Profile,
     ProfileGroup,
     ProfileStatus,
@@ -26,6 +27,56 @@ from .models import (
     generate_profile_id,
     normalise_startup_url,
 )
+
+
+def _draw_random_machine(profile: Profile, options: dict[str, Any]) -> dict[str, Any]:
+    """A fresh real device for this launch, or {} if none could be drawn.
+
+    Presets rather than generated fingerprints: camoucat derives the machine
+    from the host, so repeated launches on one computer present the same GPU
+    and core count. Measured before building this -- four launches in a row
+    returned the identical machine, with only the screen varying, and only
+    across processes. The captured devices are what actually changes.
+
+    Returning {} launches the profile as it otherwise would. Refusing to start
+    a browser because a random draw failed would be the worse answer.
+    """
+    solo_su_so = profile.fingerprint_mode == FingerprintMode.RANDOM_OS
+    preset = fingerprint_store.random_preset(
+        profile.browser_settings.os if solo_su_so else None
+    )
+    if preset is None:
+        logger.warning(
+            f"{profile.id} randomises its machine but no device could be drawn; "
+            "launching with its usual settings"
+        )
+        return {}
+
+    # The constraints have to follow the device BEFORE it is resolved, not
+    # after. Left alone they carry the profile's own OS and whatever hardware
+    # override it has, and those win over the preset: drawing macOS devices
+    # while asking for Windows returned Windows every time, with the host's
+    # core count, which is the opposite of randomising.
+    drawn_os = fingerprint_store.preset_os(preset)
+    if drawn_os:
+        options["os"] = drawn_os
+    constraints = dict(options)
+    config = dict(constraints.get("config") or {})
+    config.pop("navigator.hardwareConcurrency", None)
+    if config:
+        constraints["config"] = config
+    else:
+        constraints.pop("config", None)
+
+    drawn = fingerprint_store.resolve(constraints, preset=preset)
+    if not drawn:
+        logger.warning(f"{profile.id} could not resolve the drawn device; launching as usual")
+        return {}
+    logger.info(
+        f"{profile.id} launching on a random device "
+        f"({profile.fingerprint_mode}): {drawn_os or 'unknown OS'}"
+    )
+    return drawn
 
 
 class ProfileManager:
@@ -64,6 +115,7 @@ class ProfileManager:
         generate_fingerprint: bool = True,
         notes: str | None = None,
         fingerprint_preset: str | None = None,
+        fingerprint_mode: FingerprintMode | str = FingerprintMode.PINNED,
         status: ProfileStatus | str | None = None,
     ) -> Profile:
         """Create a new profile.
@@ -76,7 +128,10 @@ class ProfileManager:
 
         # Notes belong to the user; the creation time is already in created_at,
         # so it is not stamped into the field the user types into.
-        profile = Profile(name=name, group=group, notes=notes)
+        profile = Profile(
+            name=name, group=group, notes=notes,
+            fingerprint_mode=FingerprintMode(fingerprint_mode),
+        )
         if status:
             # Raises for an unknown value rather than falling back to active: a
             # bulk import is where a typo would otherwise reactivate a fleet of
@@ -833,6 +888,37 @@ class ProfileManager:
         )
         return profile
 
+    async def set_fingerprint_mode(self, profile_id: str, mode: FingerprintMode) -> Profile:
+        """Choose whether this profile keeps one machine or draws a new one.
+
+        Future launches only, and the stored pin is deliberately kept rather
+        than cleared: a profile put back on "pinned" returns to the machine it
+        had instead of being handed a new one, which for a warmed-up account is
+        the difference between a setting and a reset.
+        """
+        profile = await self.get_profile(profile_id)
+        if not profile:
+            raise ValueError(f"Profile with ID {profile_id} not found")
+
+        if profile.fingerprint_mode == FingerprintMode(mode).value:
+            return profile  # no-op, no bump
+
+        # El valor, no el enum: use_enum_values solo actua al validar, y un
+        # enum asignado a pelo se serializa como 'FingerprintMode.X', que al
+        # releer no coincide y vuelve a 'pinned' sin decir nada.
+        profile.fingerprint_mode = FingerprintMode(mode).value
+        profile.updated_at = datetime.now()
+        # Version-checked, same rationale as set_proxy_paused above.
+        await self.storage.update_profile(profile, expected_row_version=profile.row_version)
+
+        await self.storage.log_usage(
+            UsageStats(profile_id=profile_id, action=f"fingerprint_mode_{mode}")
+        )
+        logger.info(
+            f"Fingerprint mode for {profile_id} set to {mode} (applies on the next launch)"
+        )
+        return profile
+
     async def set_force_dark_mode(self, profile_id: str, enabled: bool) -> Profile:
         """Toggle whether every site opens dark.
 
@@ -1073,18 +1159,26 @@ class ProfileManager:
             # so the profile is the same computer each session instead of new
             # hardware every time. The profile's own overrides still win, and geo,
             # timezone and WebRTC stay dynamic so they follow the proxy.
-            pinned = profile.fingerprint
-            if not pinned:
-                # resolve() can do network I/O (it fetches the uBlock addon on a
-                # fresh install). It used to have to stay synchronous, because
-                # the whole Profile was written back afterwards and an await here
-                # would let a concurrent rename be reverted. The write below now
-                # names only the columns a launch owns, so there is nothing left
-                # for an await to clobber; moving this off the event loop is a
-                # separate change, and this comment is the note that it is safe.
-                pinned = fingerprint_store.resolve(options)
-                if pinned:
-                    profile.fingerprint = pinned
+            if profile.fingerprint_mode == FingerprintMode.PINNED:
+                pinned = profile.fingerprint
+                if not pinned:
+                    # resolve() can do network I/O (it fetches the uBlock addon on
+                    # a fresh install). It used to have to stay synchronous,
+                    # because the whole Profile was written back afterwards and an
+                    # await here would let a concurrent rename be reverted. The
+                    # write below now names only the columns a launch owns, so
+                    # there is nothing left for an await to clobber; moving this
+                    # off the event loop is a separate change, and this comment is
+                    # the note that it is safe.
+                    pinned = fingerprint_store.resolve(options)
+                    if pinned:
+                        profile.fingerprint = pinned
+            else:
+                # A different real device every launch, and the stored pin is
+                # left untouched so turning this off returns the profile to the
+                # machine it had rather than drawing it a new one.
+                pinned = _draw_random_machine(profile, options)
+
             if pinned:
                 options["config"] = {**pinned, **options.get("config", {})}
 

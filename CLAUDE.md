@@ -382,6 +382,44 @@ the Máquina section of each profile offers the one-click fix. Making the update
 automatic means profiles now go stale on their own, where before the user moved
 browser and pins together.
 
+## One machine, or a new one each launch
+
+A profile's `fingerprint_mode` is `pinned`, `random_os` or `random_all`.
+Pinned is the default and the original behaviour: resolve the machine once,
+replay it, so the profile is the same computer every session. The random modes
+draw a different device on every launch and break that on purpose, for work
+where nothing should tie one run to the next.
+
+**They draw from the captured device presets, not from generation**, and that
+is the whole reason the feature works. camoucat derives a generated machine
+from the host so two launches present the same GPU and core count; measured
+before building this, four launches in a row returned the identical machine,
+with only the screen varying and only across processes. The 284 presets
+(168 Windows, 57 macOS, 59 Linux) are what actually changes the hardware, and
+each is a combination that exists in the wild.
+
+Two things the implementation has to get right, both found by getting them
+wrong first:
+
+**The constraints follow the drawn device, before it is resolved.** Left alone
+they carry the profile's own OS, which wins over the preset -- drawing macOS
+devices while asking for Windows returned Windows every time. `preset_os()`
+reads the platform off the raw preset so `options["os"]` can be set first.
+
+**The mode is stored as its value, not the enum.** `use_enum_values` only
+applies at validation, so `profile.fingerprint_mode = FingerprintMode.X`
+leaves the member on the model and serialises as `FingerprintMode.X`. That
+round-trips to an unknown value and falls back to pinned: the setting appears
+to save and silently does not. It was written to the database that way once.
+
+The stored pin is kept while a random mode is on, so switching back returns
+the profile to the machine it had rather than drawing it a new one.
+
+Known limitation, and not ours: `navigator.hardwareConcurrency` still comes
+out as the host's core count whatever the preset says. It is the same upstream
+data gap as the known-failing
+`test_creating_from_a_preset_pins_that_device`.
+
 ## Translations
 
 `web/src/lib/i18n.tsx` holds both languages. `en` is the source of truth and

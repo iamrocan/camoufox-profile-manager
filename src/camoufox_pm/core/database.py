@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from .crypto import decrypt, encrypt
 from .leases import lease_expired
 from .models import (
+    FingerprintMode,
     Profile,
     ProfileGroup,
     ProfileStatus,
@@ -115,6 +116,10 @@ class DatabaseManager:
                 # the setting means the same thing on every profile rather
                 # than depending on when the profile was made.
                 ("force_dark_mode", "INTEGER NOT NULL DEFAULT 1"),
+                # How the profile picks its machine: 'pinned' (the
+                # behaviour every existing row already had), 'random_os'
+                # or 'random_all'. See models.FingerprintMode.
+                ("fingerprint_mode", "TEXT NOT NULL DEFAULT 'pinned'"),
                 # Page opened in the first tab on launch. NULL keeps the blank
                 # page every existing profile already opened.
                 ("startup_url", "TEXT"),
@@ -277,6 +282,9 @@ class DatabaseManager:
             1 if profile.proxy_paused else 0,
             1 if profile.ublock_disabled else 0,
             1 if profile.force_dark_mode else 0,
+            # getattr rather than str(): an enum assigned directly bypasses
+            # use_enum_values, and str(FingerprintMode.X) is the member name.
+            getattr(profile.fingerprint_mode, "value", profile.fingerprint_mode),
             profile.startup_url,
         )
 
@@ -295,8 +303,8 @@ class DatabaseManager:
                 id, name, group_id, status, browser_settings, proxy_config,
                 extensions, storage_path, notes, created_at, updated_at, last_used,
                 fingerprint, proxy_check, proxy_paused, ublock_disabled,
-                force_dark_mode, startup_url
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                force_dark_mode, fingerprint_mode, startup_url
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name,
                 group_id = excluded.group_id,
@@ -314,6 +322,7 @@ class DatabaseManager:
                 proxy_paused = excluded.proxy_paused,
                 ublock_disabled = excluded.ublock_disabled,
                 force_dark_mode = excluded.force_dark_mode,
+                fingerprint_mode = excluded.fingerprint_mode,
                 startup_url = excluded.startup_url
         """,
             self._profile_columns(profile),
@@ -353,7 +362,7 @@ class DatabaseManager:
                 proxy_config = ?, extensions = ?, storage_path = ?, notes = ?,
                 created_at = ?, updated_at = ?, last_used = ?, fingerprint = ?,
                 proxy_check = ?, proxy_paused = ?, ublock_disabled = ?,
-                force_dark_mode = ?, startup_url = ?,
+                force_dark_mode = ?, fingerprint_mode = ?, startup_url = ?,
                 row_version = row_version + 1
             WHERE id = ? AND row_version = ?
             """,
@@ -977,6 +986,17 @@ class DatabaseManager:
             else True
         )
 
+        # Absent on rows written before the column existed, and an
+        # unrecognised value means a newer version wrote it: both fall back
+        # to the behaviour every profile had before the setting existed.
+        try:
+            modo = FingerprintMode(
+                row["fingerprint_mode"] if "fingerprint_mode" in keys else "pinned"
+            )
+        except ValueError:
+            logger.warning(f"Profile {row['id']}: unknown fingerprint_mode, using pinned")
+            modo = FingerprintMode.PINNED
+
         return Profile(
             id=row["id"],
             name=row["name"],
@@ -987,6 +1007,7 @@ class DatabaseManager:
             proxy_paused=proxy_paused,
             ublock_disabled=ublock_disabled,
             force_dark_mode=force_dark_mode,
+            fingerprint_mode=modo,
             startup_url=row["startup_url"] if "startup_url" in keys else None,
             extensions=extensions,
             storage_path=row["storage_path"],

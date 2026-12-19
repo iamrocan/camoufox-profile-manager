@@ -159,6 +159,7 @@ export function ProfileForm({ open, profile, groups, onClose, onSaved }: Props) 
   const [clearingGeography, setClearingGeography] = useState(false)
   const [presets, setPresets] = useState<DevicePreset[]>([])
   const [presetId, setPresetId] = useState('')
+  const [fpMode, setFpMode] = useState('pinned')
   // The version this form was filled from. Sent with the save so that an edit
   // somebody else made in the meantime is refused instead of being overwritten,
   // and moved on after a refused save so a deliberate second Save can proceed.
@@ -299,6 +300,7 @@ export function ProfileForm({ open, profile, groups, onClose, onSaved }: Props) 
         // The backend generates a consistent fingerprint, then applies these.
         payload.generate_fingerprint = true
         if (presetId) payload.fingerprint_preset = presetId
+        payload.fingerprint_mode = fpMode
         await profilesAPI.createProfile(payload)
         toast(
           'ok',
@@ -692,6 +694,21 @@ export function ProfileForm({ open, profile, groups, onClose, onSaved }: Props) 
                 })}
               </p>
             )}
+
+            <label className="field-label mt-3" htmlFor="pf-fpmode">
+              {t('fingerprintMode.label')}
+            </label>
+            <select
+              id="pf-fpmode"
+              className="field"
+              value={fpMode}
+              onChange={(event) => setFpMode(event.target.value)}
+            >
+              <option value="pinned">{t('fingerprintMode.pinned')}</option>
+              <option value="random_os">{t('fingerprintMode.randomOs')}</option>
+              <option value="random_all">{t('fingerprintMode.randomAll')}</option>
+            </select>
+            <p className="mt-1.5 text-ink-faint">{t('fingerprintMode.hint')}</p>
           </fieldset>
         )}
 
