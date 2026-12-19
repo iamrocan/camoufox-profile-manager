@@ -94,6 +94,9 @@ class DatabaseManager:
             "profiles": [
                 ("fingerprint", "TEXT"),
                 ("proxy_check", "TEXT"),
+                # The port a sticky proxy's last launch drew. Launch-owned, like
+                # the pinned fingerprint: NULL until a sticky launch draws one.
+                ("sticky_port", "INTEGER"),
                 # Lease columns (see core/leases.py). NULL means free, which is
                 # what an existing row gets when the column is added — every
                 # profile in an upgraded database starts unleased.
@@ -154,6 +157,7 @@ class DatabaseManager:
                 last_used TIMESTAMP,
                 fingerprint TEXT,
                 proxy_check TEXT,
+                sticky_port INTEGER,
                 locked_by TEXT,
                 lock_expires TIMESTAMP,
                 row_version BIGINT NOT NULL DEFAULT 0
@@ -405,9 +409,20 @@ class DatabaseManager:
         self._connection.commit()
 
     async def set_launch_pin(
-        self, profile_id: str, fingerprint: dict | None, last_used: datetime
+        self,
+        profile_id: str,
+        fingerprint: dict | None,
+        last_used: datetime,
+        sticky_port: int | None = None,
     ) -> None:
-        """Write only what a launch owns: the pinned machine and the timestamp.
+        """Write only what a launch owns: the pinned machine, the timestamp and
+        the sticky port it drew.
+
+        ``sticky_port`` is written unconditionally, ``NULL`` included: the
+        caller passes whatever the draw decided, which is the profile's existing
+        value when nothing was drawn. It is deliberately not part of
+        ``save_profile``, so an edit made from a stale copy cannot put an old
+        port back.
 
         A targeted write for the same reason as ``set_proxy_check``. A launch
         resolves a fingerprint, which can fetch the uBlock addon over the
@@ -418,11 +433,13 @@ class DatabaseManager:
         the profile, so it must not make a concurrent editor's save go stale.
         """
         self._connection.execute(
-            "UPDATE profiles SET fingerprint = ?, last_used = ?, updated_at = ? WHERE id = ?",
+            "UPDATE profiles SET fingerprint = ?, last_used = ?, updated_at = ?, "
+            "sticky_port = ? WHERE id = ?",
             (
                 json.dumps(fingerprint) if fingerprint else None,
                 last_used.isoformat(),
                 last_used.isoformat(),
+                sticky_port,
                 profile_id,
             ),
         )
@@ -1017,6 +1034,7 @@ class DatabaseManager:
             last_used=datetime.fromisoformat(row["last_used"]) if row["last_used"] else None,
             fingerprint=fingerprint,
             proxy_check=stored_check,
+            sticky_port=row["sticky_port"] if "sticky_port" in keys else None,
             row_version=row["row_version"],
         )
 
@@ -1053,9 +1071,13 @@ class StorageManager:
         await self.db.set_proxy_check(profile_id, record)
 
     async def set_launch_pin(
-        self, profile_id: str, fingerprint: dict | None, last_used: datetime
+        self,
+        profile_id: str,
+        fingerprint: dict | None,
+        last_used: datetime,
+        sticky_port: int | None = None,
     ) -> None:
-        await self.db.set_launch_pin(profile_id, fingerprint, last_used)
+        await self.db.set_launch_pin(profile_id, fingerprint, last_used, sticky_port=sticky_port)
 
     async def delete_profile(self, profile_id: str) -> bool:
         return await self.db.delete_profile(profile_id)

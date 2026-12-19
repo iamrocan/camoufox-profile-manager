@@ -408,6 +408,12 @@ class Profile(BaseModel):
     # old proxy says nothing about the new one.
     proxy_check: ProxyCheckRecord | None = None
 
+    # The port the last sticky launch drew. Profile state, not proxy
+    # configuration: the form rebuilds proxy_config from the fields it knows and
+    # the API replaces it whole, so a counter inside it would reset on every
+    # edit. Written only by set_launch_pin().
+    sticky_port: int | None = None
+
     # Optimistic-concurrency counter, bumped by every version-checked save. A
     # caller reads a profile, edits it, and writes back against the version it
     # read; a save that landed in between makes the write fail loudly instead of
