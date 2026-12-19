@@ -101,10 +101,10 @@ The validator is the whole backwards-compatibility story: it covers old database
 Run: `uv run --extra dev --extra desktop pytest tests/unit/test_proxy_config.py -v`
 Expected: PASS
 
-- [ ] **Step 5: Run the existing proxy tests, which must not move**
+- [ ] **Step 5: Run the existing tests that read `server`, which must not move**
 
-Run: `uv run --extra dev --extra desktop pytest tests/unit/test_models.py -v`
-Expected: PASS — `test_proxy_to_camoufox_format` still gets `{"server": "http://1.2.3.4:8080"}`, now through the property.
+Run: `uv run --extra dev --extra desktop pytest tests/unit/test_models.py tests/unit/test_excel_manager.py -v`
+Expected: PASS, both files. `test_proxy_to_camoufox_format` still gets `{"server": "http://1.2.3.4:8080"}`, now through the property, and the Excel round-trip still asserts `imported.proxy.server == "proxy.example:8080"` — which is the existing end-to-end coverage of the import path, since the sheet keeps one `host:port` cell and the validator is what makes it work. Neither file needs editing; if either does, the property or the validator is wrong.
 
 - [ ] **Step 6: Commit**
 
@@ -324,53 +324,105 @@ git commit -m "one place decides which proxy port is in effect"
 
 **Files:**
 - Modify: `src/camoufox_pm/core/profile_manager.py`
-- Test: `tests/unit/test_launch_draws_sticky_port.py` (create)
+- Test: `tests/unit/test_profile_manager.py`
 
 **Interfaces:**
 - Consumes: `next_sticky_port` (Task 2), `set_launch_pin(..., sticky_port=)` (Task 3), `effective_proxy()` (Task 4).
 - Produces: nothing later tasks call.
 
+Use the `profile_manager` and `launches` fixtures that already exist in
+`tests/unit/test_profile_manager.py`; `launches` records the options handed to
+`browser_sessions.launch` with no browser involved. One thing decides how these
+tests are written: for an **HTTP** proxy the launch replaces `options["proxy"]`
+with the loopback relay address, so the drawn port shows up in the stored
+`sticky_port` and not in the recorded options, while for **SOCKS** the relay
+bows out and the drawn port reaches the options directly. The tests split along
+that line deliberately.
+
 - [ ] **Step 1: Write the failing tests**
 
 ```python
-async def test_two_launches_of_an_incremental_profile_walk_the_range(manager):
-    # Asserts on what was stored and on the launch options, not on a real browser.
-    ...  # launch, read sticky_port == 10000; launch again, read 10001
+STICKY = {"type": "http", "host": "gw.dataimpulse.com", "port": 10000, "sticky": True}
 
-async def test_a_random_profile_draws_inside_its_range_each_launch(manager): ...
 
-async def test_a_rotating_profile_never_has_a_port_drawn_for_it(manager): ...
+@pytest.mark.asyncio
+async def test_an_incremental_profile_walks_its_range_one_launch_at_a_time(
+    profile_manager, launches
+):
+    profile = await profile_manager.create_profile(name="p", proxy_config=STICKY)
 
-async def test_a_sticky_socks_profile_hands_the_drawn_port_to_playwright(manager):
-    # Review Focus 5: the local relay refuses SOCKS, so this is the other path.
-    # Assert options["proxy"]["server"] ends with the drawn port.
-    ...
+    await profile_manager.launch_browser(profile.id)
+    assert (await profile_manager.get_profile(profile.id)).sticky_port == 10000
+
+    # The fake session would otherwise report the profile as already running.
+    profile_manager.browser_sessions.active_sessions.clear()
+    await profile_manager.launch_browser(profile.id)
+    assert (await profile_manager.get_profile(profile.id)).sticky_port == 10001
+
+
+@pytest.mark.asyncio
+async def test_a_random_profile_draws_inside_its_range(profile_manager, launches):
+    profile = await profile_manager.create_profile(
+        name="p", proxy_config={**STICKY, "port_mode": "random"}
+    )
+
+    await profile_manager.launch_browser(profile.id)
+
+    assert 10000 <= (await profile_manager.get_profile(profile.id)).sticky_port <= 19999
+
+
+@pytest.mark.asyncio
+async def test_a_rotating_profile_never_has_a_port_drawn_for_it(profile_manager, launches):
+    profile = await profile_manager.create_profile(
+        name="p", proxy_config={"type": "http", "host": "h", "port": 823}
+    )
+
+    await profile_manager.launch_browser(profile.id)
+
+    assert (await profile_manager.get_profile(profile.id)).sticky_port is None
+
+
+@pytest.mark.asyncio
+async def test_a_sticky_socks_profile_hands_the_drawn_port_to_the_browser(
+    profile_manager, launches
+):
+    """Review Focus 5: SOCKS skips the local relay, so this is the other path."""
+    profile = await profile_manager.create_profile(
+        name="p", proxy_config={**STICKY, "type": "socks5"}
+    )
+
+    await profile_manager.launch_browser(profile.id)
+
+    assert launches[0]["proxy"]["server"] == "socks5://gw.dataimpulse.com:10000"
 ```
-
-Reuse whatever the suite already uses to drive `launch_browser` without a browser; `tests/unit/` has the precedent, and if nothing there fakes a launch, assert against a helper that performs the draw-and-persist step rather than mocking Playwright.
 
 - [ ] **Step 2: Run them to verify they fail**
 
-Run: `uv run --extra dev --extra desktop pytest tests/unit/test_launch_draws_sticky_port.py -v`
-Expected: FAIL — nothing draws a port yet.
+Run: `uv run --extra dev --extra desktop pytest tests/unit/test_profile_manager.py -k sticky_port -v`
+Expected: FAIL — nothing draws a port yet, so `sticky_port` stays `None`.
 
 - [ ] **Step 3: Draw the port in `launch_browser`, before the options are built**
 
-In `launch_browser`, after the profile is read and before `options = profile.to_camoufox_launch_options()` at line 1147, set `profile.sticky_port = next_sticky_port(profile.proxy, profile.sticky_port) or profile.sticky_port`, and pass `sticky_port=profile.sticky_port` to the `set_launch_pin` call that already runs further down.
+After the profile is read and before `options = profile.to_camoufox_launch_options()` (line 1147), set
+`profile.sticky_port = next_sticky_port(profile.proxy, profile.sticky_port) or profile.sticky_port`,
+and pass `sticky_port=profile.sticky_port` to the `set_launch_pin` call that already runs further down.
 
-Keeping the existing value when the draw returns `None` is what makes a rotating profile keep the port it last drew while sticky, so turning sticky back on resumes.
+Keeping the existing value when the draw returns `None` is what lets a profile
+resume where it left off after sticky is turned off and on again.
 
-The draw must come before the options are built, because `to_camoufox_launch_options()` reads `effective_proxy()`, and before `upstream_from_config`, which the relay uses.
+The draw has to come before the options are built, because
+`to_camoufox_launch_options()` reads `effective_proxy()`, and before
+`upstream_from_config`, which the relay is handed.
 
 - [ ] **Step 4: Run them to verify they pass**
 
-Run: `uv run --extra dev --extra desktop pytest tests/unit/test_launch_draws_sticky_port.py -v`
-Expected: PASS
+Run: `uv run --extra dev --extra desktop pytest tests/unit/test_profile_manager.py -v`
+Expected: PASS, the whole file — the new tests and the ones already there.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/camoufox_pm/core/profile_manager.py tests/unit/test_launch_draws_sticky_port.py
+git add src/camoufox_pm/core/profile_manager.py tests/unit/test_profile_manager.py
 git commit -m "draw a sticky port on every launch"
 ```
 
