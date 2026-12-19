@@ -153,6 +153,26 @@ class ProxyConfig(BaseModel):
         return config
 
 
+def next_sticky_port(proxy: ProxyConfig | None, last_port: int | None) -> int | None:
+    """The sticky port a launch should use, or ``None`` to keep the configured one.
+
+    ``None`` means no proxy, a rotating proxy, or a proxy with no port (an old
+    profile saved as a bare host has no range to draw from). Incremental takes
+    ``last_port + 1``, wrapping at the end of the range; a ``last_port`` outside
+    the range, or none yet, starts at the range start. Random draws anywhere in
+    the range. ``port_mode`` is compared with ``==`` because storage hands back
+    a plain string, not the enum member.
+    """
+    if proxy is None or not proxy.sticky or proxy.port <= 0:
+        return None
+    start, end = proxy.port_range
+    if proxy.port_mode == PortMode.RANDOM:
+        return start + secrets.randbelow(end - start + 1)
+    if last_port is None or not start <= last_port < end:
+        return start
+    return last_port + 1
+
+
 class BrowserSettings(BaseModel):
     """Browser fingerprint and behaviour settings.
 
