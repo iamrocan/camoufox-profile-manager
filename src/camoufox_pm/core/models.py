@@ -62,6 +62,13 @@ class ProxyType(str, Enum):
     SOCKS5 = "socks5"
 
 
+class PortMode(str, Enum):
+    """How a sticky proxy picks its port on each launch."""
+
+    INCREMENTAL = "incremental"  # Last port + 1, wrapping at the end of the range
+    RANDOM = "random"  # Any port in the range
+
+
 class FingerprintMode(str, Enum):
     """How a profile decides which machine it presents.
 
@@ -94,10 +101,47 @@ class ProxyConfig(BaseModel):
     """Proxy configuration."""
 
     type: ProxyType
-    server: str
+    host: str = ""
+    port: int = 0
+    sticky: bool = False
+    port_mode: PortMode = PortMode.INCREMENTAL
     username: str | None = None
     password: str | None = None
     country: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _split_legacy_server(cls, data: Any) -> Any:
+        """Accept the old single ``server`` string as ``host`` plus ``port``.
+
+        Covers old database rows, API callers still sending ``server`` and the
+        Excel import. ``server`` is always removed from the input; explicit
+        ``host``/``port`` win over it. The last colon splits, so ``[::1]:8080``
+        keeps its host intact; a tail that is not all digits leaves port at 0.
+        """
+        if not isinstance(data, dict) or "server" not in data:
+            return data
+        data = dict(data)
+        server = data.pop("server")
+        if "host" in data or not isinstance(server, str):
+            return data
+        head, sep, tail = server.rpartition(":")
+        if sep and tail.isdigit():
+            data["host"], data["port"] = head, int(tail)
+        else:
+            data["host"] = server
+            data.setdefault("port", 0)
+        return data
+
+    @property
+    def server(self) -> str:
+        """``host:port``, or just the host when no port is set."""
+        return f"{self.host}:{self.port}" if self.port else self.host
+
+    @property
+    def port_range(self) -> tuple[int, int]:
+        """The sticky range: ``port`` to ``port + 9999``, capped at the last TCP port."""
+        return (self.port, min(self.port + 9999, 65535))
 
     def to_camoufox_format(self) -> dict[str, str]:
         """Convert to the proxy dict Camoufox/Playwright expects."""
