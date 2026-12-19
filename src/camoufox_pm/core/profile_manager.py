@@ -1199,7 +1199,7 @@ class ProfileManager:
             # After the write on purpose: this only touches the launch options, so it
             # cannot clobber the row, and it is the first await that is allowed to run
             # between reading the profile and saving it.
-            await proxy_check.fill_what_geoip_would_have(profile.proxy, options)
+            await proxy_check.fill_what_geoip_would_have(profile.effective_proxy(), options)
 
             # Route through a loopback proxy we control, so the upstream can
             # be switched off and back on while the browser runs. Playwright
