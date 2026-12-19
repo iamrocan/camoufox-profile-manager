@@ -1163,6 +1163,15 @@ class ProfileManager:
                         "(template missing or deploy failed — see earlier warning)"
                     )
 
+            # Last, because it has to see every addon: the proxy toggle above,
+            # Dark Reader from to_camoufox_launch_options, and anything else
+            # that got attached. Without it their buttons sit behind the puzzle
+            # piece, which for the proxy toggle reads as a feature that did not
+            # load.
+            from camoufox_pm.core.toolbar import with_pinned_addons
+
+            with_pinned_addons(options)
+
             session = await self.browser_sessions.launch(
                 profile_id, options, on_exit=self._on_browser_exit
             )

@@ -307,6 +307,28 @@ later. Detaching leaves the manager without a console, so its output goes to
 `data/manager.log` instead of at handles that are not there; a shortcut-launched
 manager previously logged nowhere at all.
 
+### Side-loaded extension buttons need pinning
+
+Since Firefox 109 an extension's button goes into the unified-extensions panel
+-- the puzzle piece -- not the toolbar, and a side-loaded one stays there. The
+addons camoucat bundles are placed on the toolbar for us; the proxy-toggle
+extension and Dark Reader, which this project attaches at launch, are not. For
+the proxy toggle that is the whole feature: a button two clicks deep reads as
+one that did not load.
+
+`core/toolbar.py` writes `browser.uiCustomization.state`, and
+`with_pinned_addons()` is called in `profile_manager` once every addon is
+attached -- it has to see all of them, so it runs last, after the proxy toggle.
+
+Two things were measured rather than assumed. The state names only `nav-bar`
+and `unified-extensions-area`; Firefox restores everything left out, so it does
+not go stale when a release changes the toolbar. And the widget id is the addon
+id lowercased with every character outside `[a-z0-9_-]` replaced -- **hyphens
+survive**. A tidier `[^a-zA-Z0-9_]` turns `proxy-toggle@camoufox-pm` into
+`proxy_toggle_camoufox_pm`, which names a widget that does not exist and
+silently pins nothing. The ids in `tests/unit/test_toolbar.py` are what Firefox
+actually wrote, read back out of a profile.
+
 ### Addons are inside the build now
 
 camoucat bundles its default addons (uBlock Origin) inside each browser build
