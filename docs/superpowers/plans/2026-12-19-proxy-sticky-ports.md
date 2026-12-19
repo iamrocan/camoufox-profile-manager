@@ -541,8 +541,22 @@ Expected: clean, apart from the pre-existing `B904` in `install.py`, which is ou
 
 - [ ] **Step 3: Confirm an existing database upgrades**
 
-Run: `python -c "import asyncio; ..."` against a copy of `data/profiles.db` — open it through `Database`, read a profile that has a proxy, and print `host`, `port` and `sticky`.
-Expected: the host and port split out of the old `server`, and `sticky` false. Work on a **copy**; do not open the live database.
+Work on a **copy**. Do not open the live database: it is SQLite in WAL mode and
+opening it creates sidecar files beside the running manager's.
+
+```bash
+cp data/profiles.db "$TMPDIR/profiles-check.db"
+uv run --extra dev --extra desktop python - <<'PY'
+import json, os, sqlite3
+from camoufox_pm.core.models import ProxyConfig
+db = sqlite3.connect(os.path.join(os.environ["TMPDIR"], "profiles-check.db"))
+for pid, blob in db.execute("SELECT id, proxy_config FROM profiles WHERE proxy_config IS NOT NULL"):
+    proxy = ProxyConfig(**json.loads(blob))
+    print(pid, proxy.host, proxy.port, proxy.sticky)
+PY
+```
+
+Expected: every row prints a host and the port split out of its old `server`, with `sticky` false. A port of 0 means that row had no port in its `server`, which is Review Focus 1 and is correct, not a failure.
 
 - [ ] **Step 4: Write the section in `CLAUDE.md`**
 
