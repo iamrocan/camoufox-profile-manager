@@ -909,7 +909,9 @@ class ProfileManager:
         # El valor, no el enum: use_enum_values solo actua al validar, y un
         # enum asignado a pelo se serializa como 'FingerprintMode.X', que al
         # releer no coincide y vuelve a 'pinned' sin decir nada.
-        profile.fingerprint_mode = FingerprintMode(mode).value
+        # El ignore de abajo: el campo se declara como el enum y aqui se le
+        # asigna su valor a proposito, por la razon de arriba.
+        profile.fingerprint_mode = FingerprintMode(mode).value  # type: ignore[assignment]
         profile.updated_at = datetime.now()
         # Version-checked, same rationale as set_proxy_paused above.
         await self.storage.update_profile(profile, expected_row_version=profile.row_version)
