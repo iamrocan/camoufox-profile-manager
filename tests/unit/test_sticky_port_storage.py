@@ -33,24 +33,25 @@ async def test_editing_the_proxy_does_not_reset_the_drawn_port(storage):
     # The anti-goal the design was built around: the form rebuilds proxy_config
     # from the fields it knows, so the counter must not live inside it.
     profile = await _profile(storage, _sticky())
+    stale = await storage.get_profile(profile.id)  # the edit form opens here
     await storage.set_launch_pin(profile.id, None, datetime.now(), sticky_port=13001)
 
-    edited = await storage.get_profile(profile.id)
-    edited.proxy = ProxyConfig(type="http", host="h", port=10000, sticky=True, username="nuevo")
-    await storage.save_profile(edited)
+    stale.proxy = ProxyConfig(type="http", host="h", port=10000, sticky=True, username="nuevo")
+    await storage.save_profile(stale)
 
     assert (await storage.get_profile(profile.id)).sticky_port == 13001
 
 
 async def test_the_version_guarded_update_does_not_reset_the_drawn_port(storage):
     # update_profile is the other write path, and it too names only the columns
-    # a save owns.
+    # a save owns. The copy is read before the launch draws its port, as an edit
+    # form is: row_version is unchanged by the draw, so the guarded write lands.
     profile = await _profile(storage, _sticky())
+    stale = await storage.get_profile(profile.id)  # the edit form opens here
     await storage.set_launch_pin(profile.id, None, datetime.now(), sticky_port=13001)
 
-    edited = await storage.get_profile(profile.id)
-    edited.proxy = ProxyConfig(type="http", host="h", port=10000, sticky=True, username="nuevo")
-    await storage.update_profile(edited, edited.row_version)
+    stale.proxy = ProxyConfig(type="http", host="h", port=10000, sticky=True, username="nuevo")
+    await storage.update_profile(stale, stale.row_version)
 
     assert (await storage.get_profile(profile.id)).sticky_port == 13001
 
