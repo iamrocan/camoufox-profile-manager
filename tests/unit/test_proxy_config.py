@@ -11,7 +11,7 @@ def test_an_old_proxy_with_server_loads_as_host_and_port():
 
 
 def test_a_server_with_no_port_keeps_the_host():
-    # Review Focus 1: an old row saved without a port must load, not raise.
+    # An old row saved without a port must load, not raise.
     assert ProxyConfig(type="http", server="gw.dataimpulse.com").host == "gw.dataimpulse.com"
     assert ProxyConfig(type="http", server="gw.dataimpulse.com").port == 0
 
@@ -47,5 +47,5 @@ def test_the_range_is_ten_thousand_ports():
 
 
 def test_a_range_cannot_run_past_the_last_tcp_port():
-    # Review Focus 2.
+    # A start near the top is truncated at 65535 rather than leaving TCP.
     assert ProxyConfig(type="http", host="h", port=60000).port_range == (60000, 65535)

@@ -69,12 +69,12 @@ const EMPTY: FormState = {
   proxyPassword: '',
 }
 
-/** The span a sticky proxy draws from, as the server computes it: 10000 ports, capped. */
 function isValidPort(port: string): boolean {
   const n = Number(port)
   return port.trim() !== '' && Number.isInteger(n) && n >= 1 && n <= 65535
 }
 
+/** The span a sticky proxy draws from, as the server computes it: 10000 ports, capped. */
 function portRange(port: string): string {
   if (!isValidPort(port)) return '—'
   const start = Number(port)

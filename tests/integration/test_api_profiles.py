@@ -801,6 +801,7 @@ async def test_clearing_geography_rejects_an_empty_id(client):
     assert refused.status_code == 422
 
 
+@pytest.mark.asyncio
 async def test_a_profile_reports_its_host_port_and_sticky_settings(client):
     created = await client.post(
         "/api/profiles",
@@ -823,9 +824,11 @@ async def test_a_profile_reports_its_host_port_and_sticky_settings(client):
     assert body["sticky_port"] is None
 
 
+@pytest.mark.asyncio
 async def test_a_proxy_sent_the_old_way_still_creates_a_profile(client):
     created = await client.post(
         "/api/profiles",
         json={"name": "viejo", "proxy_config": {"type": "http", "server": "h:8080"}},
     )
+    assert created.json()["proxy_config"]["host"] == "h"
     assert created.json()["proxy_config"]["port"] == 8080

@@ -42,6 +42,19 @@ async def test_editing_the_proxy_does_not_reset_the_drawn_port(storage):
     assert (await storage.get_profile(profile.id)).sticky_port == 13001
 
 
+async def test_the_version_guarded_update_does_not_reset_the_drawn_port(storage):
+    # update_profile is the other write path, and it too names only the columns
+    # a save owns.
+    profile = await _profile(storage, _sticky())
+    await storage.set_launch_pin(profile.id, None, datetime.now(), sticky_port=13001)
+
+    edited = await storage.get_profile(profile.id)
+    edited.proxy = ProxyConfig(type="http", host="h", port=10000, sticky=True, username="nuevo")
+    await storage.update_profile(edited, edited.row_version)
+
+    assert (await storage.get_profile(profile.id)).sticky_port == 13001
+
+
 async def test_writing_the_drawn_port_does_not_bump_the_row_version(storage):
     profile = await _profile(storage)
     before = (await storage.get_profile(profile.id)).row_version

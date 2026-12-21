@@ -20,12 +20,12 @@ def test_incremental_adds_one_to_the_last_port():
 
 
 def test_incremental_wraps_at_the_end_of_the_range():
-    # Review Focus 4.
+    # Standing on the last port, the next launch goes back to the start.
     assert next_sticky_port(sticky(), 19999) == 10000
 
 
 def test_a_last_port_outside_the_range_comes_back_to_the_start():
-    # Review Focus 3: the user moved the start, so the old port no longer applies.
+    # The user moved the start, so the old port no longer applies.
     assert next_sticky_port(sticky(port=4000), 14000) == 4000
     assert next_sticky_port(sticky(port=4000), 999) == 4000
 
@@ -40,7 +40,7 @@ def test_random_actually_varies():
 
 
 def test_a_range_at_the_top_never_leaves_tcp():
-    # Review Focus 2, on the draw rather than the range.
+    # The draw itself, not only the range, stays inside TCP.
     assert next_sticky_port(sticky(port=60000), 65535) == 60000
     assert all(
         60000 <= next_sticky_port(sticky(port=60000, mode="random"), None) <= 65535

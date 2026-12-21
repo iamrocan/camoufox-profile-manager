@@ -401,7 +401,7 @@ async def test_a_rotating_profile_never_has_a_port_drawn_for_it(
 async def test_a_sticky_socks_profile_hands_the_drawn_port_to_the_browser(
     profile_manager, launches, proxy_wiring
 ):
-    """Review Focus 5: SOCKS skips the local relay, so this is the other path.
+    """A sticky SOCKS profile still gets the drawn port: SOCKS skips the local relay, so this is the other path.
 
     The start of the range is the first draw, so one launch cannot tell a drawn
     port from the configured one. The second launch can: 13001 is not configured.
