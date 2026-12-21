@@ -330,3 +330,126 @@ async def test_refreshing_reads_the_operating_system_from_the_pin(profile_manage
         fingerprint_store.browser_major((await profile_manager.get_profile(profile.id)).fingerprint)
         == 141
     )
+
+
+STICKY = {"type": "http", "host": "gw.dataimpulse.com", "port": 10000, "sticky": True}
+
+
+@pytest.fixture
+def proxy_wiring(profile_manager, monkeypatch):
+    """Stand in for the two network-touching steps and record what they were given.
+
+    The real relay binds a socket nothing closes, and the geoip fill makes a
+    request through the proxy. What matters here is which proxy reaches them.
+    """
+    seen: dict[str, list] = {"geoip": [], "relay": []}
+
+    async def fake_fill(proxy, options):
+        seen["geoip"].append(proxy)
+
+    async def fake_start(profile_id, upstream, paused=False):
+        seen["relay"].append(upstream)
+        return 54321
+
+    monkeypatch.setattr(pm_module.proxy_check, "fill_what_geoip_would_have", fake_fill)
+    monkeypatch.setattr(profile_manager.local_proxies, "start", fake_start)
+    return seen
+
+
+@pytest.mark.asyncio
+async def test_an_incremental_profile_walks_its_range_one_launch_at_a_time(
+    profile_manager, launches, proxy_wiring
+):
+    profile = await profile_manager.create_profile(name="p", proxy_config=STICKY)
+
+    await profile_manager.launch_browser(profile.id)
+    assert (await profile_manager.get_profile(profile.id)).sticky_port == 10000
+
+    # The fake session would otherwise report the profile as already running.
+    profile_manager.browser_sessions.active_sessions.clear()
+    await profile_manager.launch_browser(profile.id)
+    assert (await profile_manager.get_profile(profile.id)).sticky_port == 10001
+
+
+@pytest.mark.asyncio
+async def test_a_random_profile_draws_inside_its_range(
+    profile_manager, launches, proxy_wiring
+):
+    profile = await profile_manager.create_profile(
+        name="p", proxy_config={**STICKY, "port_mode": "random"}
+    )
+
+    await profile_manager.launch_browser(profile.id)
+
+    assert 10000 <= (await profile_manager.get_profile(profile.id)).sticky_port <= 19999
+
+
+@pytest.mark.asyncio
+async def test_a_rotating_profile_never_has_a_port_drawn_for_it(
+    profile_manager, launches, proxy_wiring
+):
+    profile = await profile_manager.create_profile(
+        name="p", proxy_config={"type": "http", "host": "h", "port": 823}
+    )
+
+    await profile_manager.launch_browser(profile.id)
+
+    assert (await profile_manager.get_profile(profile.id)).sticky_port is None
+
+
+@pytest.mark.asyncio
+async def test_a_sticky_socks_profile_hands_the_drawn_port_to_the_browser(
+    profile_manager, launches, proxy_wiring
+):
+    """Review Focus 5: SOCKS skips the local relay, so this is the other path."""
+    profile = await profile_manager.create_profile(
+        name="p", proxy_config={**STICKY, "type": "socks5"}
+    )
+
+    await profile_manager.launch_browser(profile.id)
+
+    assert launches[0]["proxy"]["server"] == "socks5://gw.dataimpulse.com:10000"
+
+
+@pytest.mark.asyncio
+async def test_the_geoip_fill_and_the_relay_are_given_the_drawn_port(
+    profile_manager, launches, proxy_wiring
+):
+    """The proxy a launch checks and relays to is the one with the drawn port.
+
+    Both read effective_proxy(); a regression to profile.proxy would hand them
+    the configured start of the range instead, silently.
+    """
+    profile = await profile_manager.create_profile(
+        name="p", proxy_config={**STICKY, "port": 13000}
+    )
+
+    await profile_manager.launch_browser(profile.id)
+    profile_manager.browser_sessions.active_sessions.clear()
+    await profile_manager.launch_browser(profile.id)
+
+    assert [p.server for p in proxy_wiring["geoip"]] == [
+        "gw.dataimpulse.com:13000",
+        "gw.dataimpulse.com:13001",
+    ]
+    assert [u["port"] for u in proxy_wiring["relay"]] == [13000, 13001]
+
+
+@pytest.mark.asyncio
+async def test_a_profile_resumes_its_walk_after_sticky_is_switched_off_and_on(
+    profile_manager, launches, proxy_wiring
+):
+    profile = await profile_manager.create_profile(name="p", proxy_config=STICKY)
+    await profile_manager.launch_browser(profile.id)  # 10000
+
+    await profile_manager.update_profile(
+        profile.id, {"proxy_config": {**STICKY, "sticky": False}}
+    )
+    profile_manager.browser_sessions.active_sessions.clear()
+    await profile_manager.launch_browser(profile.id)
+    assert (await profile_manager.get_profile(profile.id)).sticky_port == 10000
+
+    await profile_manager.update_profile(profile.id, {"proxy_config": STICKY})
+    profile_manager.browser_sessions.active_sessions.clear()
+    await profile_manager.launch_browser(profile.id)
+    assert (await profile_manager.get_profile(profile.id)).sticky_port == 10001

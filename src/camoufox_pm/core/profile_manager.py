@@ -25,6 +25,7 @@ from .models import (
     ProfileStatus,
     UsageStats,
     generate_profile_id,
+    next_sticky_port,
     normalise_startup_url,
 )
 
@@ -1144,6 +1145,14 @@ class ProfileManager:
                     "process_id": session.process_id,
                 }
 
+            # Draw before anything reads the proxy: the launch options, the geoip
+            # fill and the relay all go through effective_proxy(). None means
+            # "nothing to draw" and keeps the old value, so a profile resumes
+            # where it left off when sticky is switched off and on again.
+            profile.sticky_port = (
+                next_sticky_port(profile.proxy, profile.sticky_port) or profile.sticky_port
+            )
+
             options = profile.to_camoufox_launch_options()
             options["headless"] = headless
             if window_size:
@@ -1188,7 +1197,9 @@ class ProfileManager:
             # a concurrent editor is holding. Starting a browser is not an edit.
             profile.last_used = datetime.now()
             profile.updated_at = profile.last_used
-            await self.storage.set_launch_pin(profile_id, profile.fingerprint, profile.last_used)
+            await self.storage.set_launch_pin(
+                profile_id, profile.fingerprint, profile.last_used, sticky_port=profile.sticky_port
+            )
 
             await self.storage.log_usage(
                 UsageStats(
