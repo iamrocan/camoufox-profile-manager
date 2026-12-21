@@ -173,7 +173,7 @@ async def test_omitted_fields_are_left_alone(client):
     body = updated.json()
     assert body["name"] == "renamed"
     assert body["notes"] == "keep me"
-    assert body["proxy_config"]["server"] == "1.2.3.4:8080"
+    assert (body["proxy_config"]["host"], body["proxy_config"]["port"]) == ("1.2.3.4", 8080)
 
 
 @pytest.mark.asyncio
@@ -205,7 +205,7 @@ async def test_a_profile_round_trips_through_an_archive(client):
     assert restored["name"] == "warmed-up"
     assert restored["notes"] == "months of history"
     assert restored["browser_settings"]["timezone"] == "Europe/Berlin"
-    assert restored["proxy_config"]["server"] == "1.2.3.4:8080"
+    assert (restored["proxy_config"]["host"], restored["proxy_config"]["port"]) == ("1.2.3.4", 8080)
     assert restored["id"] != original["id"], "an import must not collide with its source"
     # The source's group id is local to that instance; it must not dangle here.
     assert restored["group"] is None
@@ -799,3 +799,33 @@ async def test_clearing_geography_rejects_an_empty_id(client):
     refused = await client.post("/api/v1/profiles/clear-geography", json={"profile_ids": [""]})
 
     assert refused.status_code == 422
+
+
+async def test_a_profile_reports_its_host_port_and_sticky_settings(client):
+    created = await client.post(
+        "/api/profiles",
+        json={
+            "name": "sticky",
+            "proxy_config": {
+                "type": "http",
+                "host": "gw.dataimpulse.com",
+                "port": 10000,
+                "sticky": True,
+                "port_mode": "random",
+            },
+        },
+    )
+    body = created.json()
+    assert body["proxy_config"]["host"] == "gw.dataimpulse.com"
+    assert body["proxy_config"]["port"] == 10000
+    assert body["proxy_config"]["sticky"] is True
+    assert body["proxy_config"]["port_mode"] == "random"
+    assert body["sticky_port"] is None
+
+
+async def test_a_proxy_sent_the_old_way_still_creates_a_profile(client):
+    created = await client.post(
+        "/api/profiles",
+        json={"name": "viejo", "proxy_config": {"type": "http", "server": "h:8080"}},
+    )
+    assert created.json()["proxy_config"]["port"] == 8080

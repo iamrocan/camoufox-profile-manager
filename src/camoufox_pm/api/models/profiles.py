@@ -63,7 +63,8 @@ class ProfileCreateRequest(BaseModel):
                 },
                 "proxy_config": {
                     "type": "http",
-                    "server": "proxy.example.com:8080",
+                    "host": "proxy.example.com",
+                    "port": 8080,
                     "username": "user",
                     "password": "pass",
                 },
@@ -171,6 +172,13 @@ class ProfileResponse(BaseModel):
             "even if proxy_config is set. Toggled from POST /profiles/{id}/proxy/toggle."
         ),
     )
+    sticky_port: int | None = Field(
+        None,
+        description=(
+            "The port the last launch drew for a sticky proxy, or null if it has "
+            "never drawn one. Written by the launch; it cannot be set through the API."
+        ),
+    )
     ublock_disabled: bool = Field(
         False,
         description=(
@@ -253,6 +261,7 @@ class ProfileResponse(BaseModel):
             ),
             proxy_config=profile.proxy.model_dump() if profile.proxy else None,
             proxy_paused=profile.proxy_paused,
+            sticky_port=profile.sticky_port,
             ublock_disabled=profile.ublock_disabled,
             force_dark_mode=profile.force_dark_mode,
             fingerprint_mode=profile.fingerprint_mode,
@@ -407,7 +416,7 @@ class ProxyCheckRequest(BaseModel):
     model_config = ConfigDict(
         json_schema_extra={
             "example": {
-                "proxy_config": {"type": "http", "server": "proxy.example.com:8080"},
+                "proxy_config": {"type": "http", "host": "proxy.example.com", "port": 8080},
                 "browser_settings": {"timezone": "Europe/Berlin"},
             }
         }
