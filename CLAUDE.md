@@ -420,6 +420,61 @@ out as the host's core count whatever the preset says. It is the same upstream
 data gap as the known-failing
 `test_creating_from_a_preset_pins_that_device`.
 
+## A proxy that draws a new port each launch
+
+A proxy has a `host` and a `port` of its own, and `server` is only the derived
+`host:port` string, kept so the older call sites did not have to change. A
+proxy is either rotating, which is what every existing profile stays, or
+sticky. Rotating uses `port` verbatim. Sticky draws a port from a range that
+starts at the configured one and runs 9999 ports further, capped at 65535, so a
+start of 60000 gives 60000 to 65535 and never a port Firefox cannot open.
+`port_mode` says how: `incremental` takes the last port and adds one, wrapping
+to the start at the end of the range, and `random` draws from the range. It is
+only read while `sticky` is on. A last port from outside the current range --
+the user moved the start -- comes back to the start rather than walking the old
+range.
+
+**The drawn port is profile state, not configuration.** The obvious home is
+`proxy_config`, and it is wrong: the web form rebuilds `proxy_config` from the
+fields it knows and the API replaces the whole blob, so a counter stored inside
+it is wiped by any edit of the proxy, a changed password included. It lives in
+its own `sticky_port` column, written by `set_launch_pin`, which already owns
+what a launch writes, and `database.py`'s own upsert names only the columns a
+save owns, so neither `save_profile` nor the version-guarded `update_profile`
+touches it. A launch therefore does not write the whole row, bump `row_version`
+or move `updated_at` beyond what `set_launch_pin` did already.
+
+**`Profile.effective_proxy()` is the only place the substitution happens**, and
+it has four consumers, not three: the launch options, the local relay, the
+proxy check, and the geoip fill. The last is the subtle one.
+`fill_what_geoip_would_have` reaches the internet *through* the proxy to find
+the exit address, and writes what it finds into `webrtc:ipv4` and the timezone.
+Reading the stored port there would make a profile report a WebRTC address and
+timezone belonging to a different exit than its own traffic, which is worse than
+applying no spoof at all. Anything new that reads a profile's proxy goes through
+`effective_proxy()` too.
+
+**A paused sticky profile still consumes a port.** It looks wasteful to draw
+for a launch that is not using the proxy, but the relay lets the proxy be
+toggled while the browser runs, so a launch that starts paused can become a
+proxied session later. Skipping the draw would put that session on the previous
+session's exit IP, which is the one thing sticky exists to avoid. SOCKS skips
+the relay and hands the proxy to Playwright directly; the drawn port reaches the
+browser on that path as well, and a test covers it.
+
+The stored port survives both an edit of the proxy and switching sticky off, so
+switching it back on resumes the sequence rather than restarting it. A launch
+that drew nothing writes null.
+
+**The form refuses a host with no valid port, and that guard is client-side on
+purpose.** `port` has no server-side constraint. Adding `ge=1` would make every
+profile whose legacy address carried no port (`gw.example.com` alone) fail to
+load at all, over a field the user can fix in the form in a second. Those rows
+load with the host kept and port 0, and the form is where it gets refused when
+they are next edited. An existing database upgrades in place: each legacy
+`host:port` string splits on load and every profile defaults to rotating, which
+was checked against a real database's three proxied profiles.
+
 ## Translations
 
 `web/src/lib/i18n.tsx` holds both languages. `en` is the source of truth and
