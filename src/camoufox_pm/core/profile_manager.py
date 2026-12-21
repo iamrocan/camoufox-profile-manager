@@ -412,6 +412,8 @@ class ProfileManager:
         # The copy shares the source's proxy, so the answer would still be true â€”
         # but it would read as "this profile was checked", and it never was.
         profile_data["proxy_check"] = None
+        # The port the source last drew is the source's exit, not the copy's.
+        profile_data["sticky_port"] = None
 
         new_profile = Profile(**profile_data)
 
@@ -1068,6 +1070,8 @@ class ProfileManager:
         # network, at some point in the past. Whatever it said, it did not say it
         # here â€” same reasoning as a clone, and stronger.
         profile.proxy_check = None
+        # A port drawn on the machine the archive came from says nothing here.
+        profile.sticky_port = None
         data_dir = Path(profile.get_storage_path(str(self.profiles_dir)))
 
         # Extraction writes into the directory before it can fail, and a profile

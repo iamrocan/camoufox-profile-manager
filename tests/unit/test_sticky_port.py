@@ -59,3 +59,11 @@ def test_a_mode_read_back_as_a_plain_string_is_still_honoured():
     object.__setattr__(proxy, "port_mode", "random")
     assert all(10000 <= next_sticky_port(proxy, 10000) <= 19999 for _ in range(50))
     assert len({next_sticky_port(proxy, 10000) for _ in range(50)}) > 1
+
+
+def test_a_start_above_the_last_tcp_port_degrades_like_no_port():
+    # port_range is (70000, 65535) here: random would raise on a negative
+    # bound and incremental would hand back a number that is not a port.
+    for mode in ("incremental", "random"):
+        assert next_sticky_port(sticky(port=70000, mode=mode), None) is None
+        assert next_sticky_port(sticky(port=70000, mode=mode), 5) is None

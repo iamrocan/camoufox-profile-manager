@@ -163,7 +163,7 @@ def next_sticky_port(proxy: ProxyConfig | None, last_port: int | None) -> int | 
     the range. ``port_mode`` is compared with ``==`` because storage hands back
     a plain string, not the enum member.
     """
-    if proxy is None or not proxy.sticky or proxy.port <= 0:
+    if proxy is None or not proxy.sticky or not 0 < proxy.port <= 65535:
         return None
     start, end = proxy.port_range
     if proxy.port_mode == PortMode.RANDOM:

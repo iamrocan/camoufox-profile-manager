@@ -5,6 +5,7 @@ manager that touch the filesystem or a profile's identity.
 """
 
 import shutil
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -483,3 +484,44 @@ async def test_a_profile_resumes_its_walk_after_sticky_is_switched_off_and_on(
     profile_manager.browser_sessions.active_sessions.clear()
     await profile_manager.launch_browser(profile.id)
     assert (await profile_manager.get_profile(profile.id)).sticky_port == 10001
+
+
+async def give_a_drawn_port(profile_manager, profile, port=13001):
+    await profile_manager.storage.set_launch_pin(
+        profile.id, None, datetime.now(), sticky_port=port
+    )
+    return await profile_manager.get_profile(profile.id)
+
+
+@pytest.mark.asyncio
+async def test_a_clone_does_not_inherit_the_ports_its_source_drew(profile_manager):
+    """The proxy-port analogue of the pinned-fingerprint copy above.
+
+    The copy has launched nothing, so it has drawn nothing: reporting the
+    source's port would show an exit the clone never used.
+    """
+    source = await give_a_drawn_port(
+        profile_manager, await profile_manager.create_profile(name="source")
+    )
+    assert source.sticky_port == 13001
+
+    clone = await profile_manager.clone_profile(source.id, "copy")
+
+    assert clone is not None
+    assert clone.sticky_port is None
+    assert (await profile_manager.get_profile(clone.id)).sticky_port is None
+
+
+@pytest.mark.asyncio
+async def test_an_imported_profile_does_not_inherit_the_port_it_drew_elsewhere(
+    profile_manager, tmp_path
+):
+    source = await give_a_drawn_port(
+        profile_manager, await profile_manager.create_profile(name="source")
+    )
+    archive = await profile_manager.export_profile(source.id, tmp_path / "p.zip")
+
+    imported = await profile_manager.import_profile(archive, "restored")
+
+    assert imported.sticky_port is None
+    assert (await profile_manager.get_profile(imported.id)).sticky_port is None
