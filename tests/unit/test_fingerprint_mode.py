@@ -48,10 +48,7 @@ def test_random_os_draws_different_machines_of_that_os():
     Marked browser: resolving a device needs the browser installed.
     """
     profile = make(FingerprintMode.RANDOM_OS, "windows")
-    drawn = [
-        _draw_random_machine(profile, profile.to_camoufox_launch_options())
-        for _ in range(6)
-    ]
+    drawn = [_draw_random_machine(profile, profile.to_camoufox_launch_options()) for _ in range(6)]
     assert all(d for d in drawn), "every draw should resolve"
     assert {fingerprint_store.pinned_os(d) for d in drawn} == {"windows"}
     shapes = {(d.get("screen.width"), d.get("webGl:renderer")) for d in drawn}

@@ -373,9 +373,7 @@ async def test_an_incremental_profile_walks_its_range_one_launch_at_a_time(
 
 
 @pytest.mark.asyncio
-async def test_a_random_profile_draws_inside_its_range(
-    profile_manager, launches, proxy_wiring
-):
+async def test_a_random_profile_draws_inside_its_range(profile_manager, launches, proxy_wiring):
     profile = await profile_manager.create_profile(
         name="p", proxy_config={**STICKY, "port_mode": "random"}
     )
@@ -451,9 +449,7 @@ async def test_the_geoip_fill_and_the_relay_are_given_the_drawn_port(
     Both read effective_proxy(); a regression to profile.proxy would hand them
     the configured start of the range instead, silently.
     """
-    profile = await profile_manager.create_profile(
-        name="p", proxy_config={**STICKY, "port": 13000}
-    )
+    profile = await profile_manager.create_profile(name="p", proxy_config={**STICKY, "port": 13000})
 
     await profile_manager.launch_browser(profile.id)
     profile_manager.browser_sessions.active_sessions.clear()
@@ -473,9 +469,7 @@ async def test_a_profile_resumes_its_walk_after_sticky_is_switched_off_and_on(
     profile = await profile_manager.create_profile(name="p", proxy_config=STICKY)
     await profile_manager.launch_browser(profile.id)  # 10000
 
-    await profile_manager.update_profile(
-        profile.id, {"proxy_config": {**STICKY, "sticky": False}}
-    )
+    await profile_manager.update_profile(profile.id, {"proxy_config": {**STICKY, "sticky": False}})
     profile_manager.browser_sessions.active_sessions.clear()
     await profile_manager.launch_browser(profile.id)
     assert (await profile_manager.get_profile(profile.id)).sticky_port == 10000
@@ -487,9 +481,7 @@ async def test_a_profile_resumes_its_walk_after_sticky_is_switched_off_and_on(
 
 
 async def give_a_drawn_port(profile_manager, profile, port=13001):
-    await profile_manager.storage.set_launch_pin(
-        profile.id, None, datetime.now(), sticky_port=port
-    )
+    await profile_manager.storage.set_launch_pin(profile.id, None, datetime.now(), sticky_port=port)
     return await profile_manager.get_profile(profile.id)
 
 

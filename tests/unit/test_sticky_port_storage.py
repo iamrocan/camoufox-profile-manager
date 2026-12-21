@@ -12,7 +12,9 @@ from camoufox_pm.core.models import BrowserSettings, Profile, ProxyConfig
 
 
 async def _profile(storage: StorageManager, proxy: ProxyConfig | None = None) -> Profile:
-    profile = Profile(id="pf-sticky", name="sticky", browser_settings=BrowserSettings(), proxy=proxy)
+    profile = Profile(
+        id="pf-sticky", name="sticky", browser_settings=BrowserSettings(), proxy=proxy
+    )
     await storage.save_profile(profile)
     return profile
 
