@@ -1,0 +1,26 @@
+{
+  "manifest_version": 2,
+  "name": "Camoufox Relaunch",
+  "version": "1.0.0",
+  "description": "Close and reopen this profile in one click, applying whatever it is configured to change.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "relaunch@camoufox-pm",
+      "strict_min_version": "109.0"
+    }
+  },
+  "permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "background": {
+    "scripts": ["background.js"],
+    "persistent": true
+  },
+  "browser_action": {
+    "default_title": "Relaunch this profile",
+    "default_icon": {
+      "48": "icon.png"
+    }
+  }
+}

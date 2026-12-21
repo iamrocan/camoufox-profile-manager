@@ -20,7 +20,9 @@ def _find_camoufox_processes() -> list[psutil.Process]:
         try:
             name = (proc.info["name"] or "").lower()
             cmdline = " ".join(proc.info["cmdline"] or []).lower()
-            if "camoufox" in name or "camoufox" in cmdline:
+            if any(n in name or n in cmdline for n in ("camoucat", "camoufox")):
+                # Los dos nombres: una maquina recien migrada puede tener
+                # todavia un navegador viejo abierto del lanzamiento anterior.
                 processes.append(proc)
         except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
             continue

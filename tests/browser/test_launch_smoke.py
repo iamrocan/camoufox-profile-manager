@@ -9,7 +9,7 @@ Run explicitly (downloads the Camoufox binary the first time):
 import asyncio
 
 import pytest
-from camoufox import AsyncCamoufox
+from camoucat import AsyncCamoucat
 
 from camoufox_pm.core.browser_session import BrowserSessionManager
 from camoufox_pm.core.models import BrowserSettings, Profile, WebRTCMode
@@ -20,7 +20,7 @@ from tests.browser.support import offline_launch, timezone_a_page_sees
 @pytest.mark.asyncio
 async def test_config_reaches_the_browser():
     """The anti-detect config must actually apply in a running browser."""
-    async with AsyncCamoufox(
+    async with AsyncCamoucat(
         headless=True, os="windows", config={"navigator.hardwareConcurrency": 8}
     ) as browser:
         page = await browser.new_page()
@@ -41,7 +41,7 @@ async def test_profile_launch_options_drive_the_browser(tmp_path):
     options["headless"] = True
     options["user_data_dir"] = str(tmp_path / "profile")
 
-    async with AsyncCamoufox(**options) as browser:
+    async with AsyncCamoucat(**options) as browser:
         page = await browser.new_page()
         await page.goto("about:blank")
         assert await page.evaluate("navigator.hardwareConcurrency") == 4
@@ -58,7 +58,7 @@ async def test_timezone_applies(tmp_path):
     options["headless"] = True
     options["user_data_dir"] = str(tmp_path / "tz")
 
-    async with AsyncCamoufox(**options) as browser:
+    async with AsyncCamoucat(**options) as browser:
         page = await browser.new_page()
         assert await timezone_a_page_sees(page) == "Europe/Berlin"
 
@@ -73,7 +73,7 @@ async def test_webrtc_mode_none_removes_the_api(tmp_path):
     options["user_data_dir"] = str(tmp_path / "no-rtc")
     assert options["block_webrtc"] is True
 
-    async with AsyncCamoufox(**options) as browser:
+    async with AsyncCamoucat(**options) as browser:
         page = await browser.new_page()
         await page.goto("about:blank")
         assert await page.evaluate("typeof RTCPeerConnection !== 'undefined'") is False
@@ -95,7 +95,7 @@ async def test_webrtc_stays_available_in_other_modes(tmp_path):
     assert "block_webrtc" not in options
     assert options["config"]["webrtc:ipv4"] == "203.0.113.7"
 
-    async with AsyncCamoufox(**options) as browser:
+    async with AsyncCamoucat(**options) as browser:
         page = await browser.new_page()
         await page.goto("about:blank")
         assert await page.evaluate("typeof RTCPeerConnection !== 'undefined'") is True

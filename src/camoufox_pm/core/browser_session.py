@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from .database import StorageManager
 
 try:
-    from camoufox.async_api import AsyncCamoufox
+    from camoucat.async_api import AsyncCamoufox
 
     CAMOUFOX_AVAILABLE = True
 except ImportError:  # pragma: no cover - exercised only without camoufox installed

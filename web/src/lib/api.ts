@@ -40,7 +40,11 @@ export interface BrowserSettings {
 
 export interface ProxyConfig {
   type?: string
-  server?: string
+  host?: string
+  port?: number
+  /** A sticky proxy draws its port from a 10000-port range at every launch. */
+  sticky?: boolean
+  port_mode?: 'incremental' | 'random'
   username?: string | null
   password?: string | null
   country?: string | null
@@ -78,8 +82,15 @@ export interface Profile {
   proxy_config?: ProxyConfig | null
   /** When true the launcher ignores proxy_config and starts the browser direct. */
   proxy_paused?: boolean
+  /** The port the last launch drew for a sticky proxy. Launch-owned: read-only here. */
+  sticky_port?: number | null
+  /** Wipe this profile's browser data on every close, by any route. */
+  clear_data_on_close?: boolean
+  /** A wipe started and not seen to finish. Close-owned: read-only here. */
+  wipe_pending?: boolean
   ublock_disabled?: boolean
   force_dark_mode?: boolean
+  fingerprint_mode?: 'pinned' | 'random_os' | 'random_all'
   startup_url?: string | null
   storage_path?: string | null
   notes?: string | null
@@ -271,6 +282,13 @@ export const profilesAPI = {
 
   toggleUblock(id: string): Promise<Profile> {
     return request<Profile>(`${API_PREFIX}/profiles/${id}/ublock/toggle`, { method: 'POST' })
+  },
+
+  setFingerprintMode(id: string, mode: string): Promise<Profile> {
+    return request<Profile>(`${API_PREFIX}/profiles/${id}/fingerprint-mode`, {
+      method: 'PUT',
+      body: JSON.stringify({ mode }),
+    })
   },
 
   toggleDarkMode(id: string): Promise<Profile> {
@@ -584,10 +602,15 @@ export function hasGeography(profile: Profile): boolean {
   return Boolean(bs.timezone || bs.geolocation)
 }
 
-export function formatProxyString(proxy?: ProxyConfig | null): string {
-  if (!proxy || !proxy.server) return ''
+export function formatProxyString(
+  proxy: ProxyConfig | null | undefined,
+  stickyPort: number | null,
+): string {
+  if (!proxy || !proxy.host) return ''
   const scheme = proxy.type ? `${proxy.type}://` : ''
-  return `${scheme}${proxy.server}`
+  // A sticky proxy shows the port it used, not the start of its range.
+  const port = proxy.sticky && stickyPort ? stickyPort : proxy.port
+  return `${scheme}${proxy.host}${port ? `:${port}` : ''}`
 }
 
 /** How a checked proxy reads: what colour it is, and why.

@@ -19,13 +19,65 @@ from .fingerprint_generator import FingerprintGenerator
 from .leases import ProfileLocked, lease_expired, make_lease_holder
 from .models import (
     BrowserSettings,
+    FingerprintMode,
     Profile,
     ProfileGroup,
     ProfileStatus,
     UsageStats,
     generate_profile_id,
+    next_sticky_port,
     normalise_startup_url,
 )
+
+
+def _draw_random_machine(profile: Profile, options: dict[str, Any]) -> dict[str, Any]:
+    """A fresh real device for this launch, or {} if none could be drawn.
+
+    Presets rather than generated fingerprints: camoucat derives the machine
+    from the host, so repeated launches on one computer present the same GPU
+    and core count. Measured before building this -- four launches in a row
+    returned the identical machine, with only the screen varying, and only
+    across processes. The captured devices are what actually changes.
+
+    Returning {} launches the profile as it otherwise would. Refusing to start
+    a browser because a random draw failed would be the worse answer.
+    """
+    solo_su_so = profile.fingerprint_mode == FingerprintMode.RANDOM_OS
+    preset = fingerprint_store.random_preset(
+        profile.browser_settings.os if solo_su_so else None
+    )
+    if preset is None:
+        logger.warning(
+            f"{profile.id} randomises its machine but no device could be drawn; "
+            "launching with its usual settings"
+        )
+        return {}
+
+    # The constraints have to follow the device BEFORE it is resolved, not
+    # after. Left alone they carry the profile's own OS and whatever hardware
+    # override it has, and those win over the preset: drawing macOS devices
+    # while asking for Windows returned Windows every time, with the host's
+    # core count, which is the opposite of randomising.
+    drawn_os = fingerprint_store.preset_os(preset)
+    if drawn_os:
+        options["os"] = drawn_os
+    constraints = dict(options)
+    config = dict(constraints.get("config") or {})
+    config.pop("navigator.hardwareConcurrency", None)
+    if config:
+        constraints["config"] = config
+    else:
+        constraints.pop("config", None)
+
+    drawn = fingerprint_store.resolve(constraints, preset=preset)
+    if not drawn:
+        logger.warning(f"{profile.id} could not resolve the drawn device; launching as usual")
+        return {}
+    logger.info(
+        f"{profile.id} launching on a random device "
+        f"({profile.fingerprint_mode}): {drawn_os or 'unknown OS'}"
+    )
+    return drawn
 
 
 class ProfileManager:
@@ -64,7 +116,9 @@ class ProfileManager:
         generate_fingerprint: bool = True,
         notes: str | None = None,
         fingerprint_preset: str | None = None,
+        fingerprint_mode: FingerprintMode | str = FingerprintMode.PINNED,
         status: ProfileStatus | str | None = None,
+        clear_data_on_close: bool = False,
     ) -> Profile:
         """Create a new profile.
 
@@ -76,7 +130,11 @@ class ProfileManager:
 
         # Notes belong to the user; the creation time is already in created_at,
         # so it is not stamped into the field the user types into.
-        profile = Profile(name=name, group=group, notes=notes)
+        profile = Profile(
+            name=name, group=group, notes=notes,
+            fingerprint_mode=FingerprintMode(fingerprint_mode),
+            clear_data_on_close=clear_data_on_close,
+        )
         if status:
             # Raises for an unknown value rather than falling back to active: a
             # bulk import is where a typo would otherwise reactivate a fleet of
@@ -356,6 +414,14 @@ class ProfileManager:
         # The copy shares the source's proxy, so the answer would still be true â€”
         # but it would read as "this profile was checked", and it never was.
         profile_data["proxy_check"] = None
+        # The port the source last drew is the source's exit, not the copy's.
+        profile_data["sticky_port"] = None
+        # A wipe owed on the source is owed on the source's directory. The copy
+        # starts with a fresh one, so inheriting the mark would make its first
+        # launch try to clear a directory that was never dirty -- and the
+        # clear_data_on_close setting is inherited, which is right: a copy of a
+        # profile that wipes itself should wipe itself too.
+        profile_data["wipe_pending"] = False
 
         new_profile = Profile(**profile_data)
 
@@ -833,6 +899,39 @@ class ProfileManager:
         )
         return profile
 
+    async def set_fingerprint_mode(self, profile_id: str, mode: FingerprintMode) -> Profile:
+        """Choose whether this profile keeps one machine or draws a new one.
+
+        Future launches only, and the stored pin is deliberately kept rather
+        than cleared: a profile put back on "pinned" returns to the machine it
+        had instead of being handed a new one, which for a warmed-up account is
+        the difference between a setting and a reset.
+        """
+        profile = await self.get_profile(profile_id)
+        if not profile:
+            raise ValueError(f"Profile with ID {profile_id} not found")
+
+        if profile.fingerprint_mode == FingerprintMode(mode).value:
+            return profile  # no-op, no bump
+
+        # El valor, no el enum: use_enum_values solo actua al validar, y un
+        # enum asignado a pelo se serializa como 'FingerprintMode.X', que al
+        # releer no coincide y vuelve a 'pinned' sin decir nada.
+        # El ignore de abajo: el campo se declara como el enum y aqui se le
+        # asigna su valor a proposito, por la razon de arriba.
+        profile.fingerprint_mode = FingerprintMode(mode).value  # type: ignore[assignment]
+        profile.updated_at = datetime.now()
+        # Version-checked, same rationale as set_proxy_paused above.
+        await self.storage.update_profile(profile, expected_row_version=profile.row_version)
+
+        await self.storage.log_usage(
+            UsageStats(profile_id=profile_id, action=f"fingerprint_mode_{mode}")
+        )
+        logger.info(
+            f"Fingerprint mode for {profile_id} set to {mode} (applies on the next launch)"
+        )
+        return profile
+
     async def set_force_dark_mode(self, profile_id: str, enabled: bool) -> Profile:
         """Toggle whether every site opens dark.
 
@@ -981,6 +1080,11 @@ class ProfileManager:
         # network, at some point in the past. Whatever it said, it did not say it
         # here â€” same reasoning as a clone, and stronger.
         profile.proxy_check = None
+        # A port drawn on the machine the archive came from says nothing here.
+        profile.sticky_port = None
+        # Same for a wipe the exporting machine still owed: this is a new
+        # directory. The setting itself travels with the archive.
+        profile.wipe_pending = False
         data_dir = Path(profile.get_storage_path(str(self.profiles_dir)))
 
         # Extraction writes into the directory before it can fail, and a profile
@@ -1058,6 +1162,30 @@ class ProfileManager:
                     "process_id": session.process_id,
                 }
 
+            # Finish a wipe that a previous close could not. The mark survives
+            # a manager killed mid-wipe, which --desktop makes real: the server
+            # runs in a daemon thread and closing the window can take the
+            # process down before the shutdown runs. Opening with the remnants
+            # would hand this session the previous one's cookies, which is the
+            # one thing the setting exists to prevent, so a wipe that still
+            # cannot complete stops the launch instead of opening anyway.
+            if profile.wipe_pending:
+                if not await self._wipe_if_asked(profile_id):
+                    raise ValueError(
+                        "A previous close could not finish wiping this profile's data. "
+                        "Something is still holding its files -- close anything reading "
+                        "them and launch again."
+                    )
+                profile.wipe_pending = False
+
+            # Draw before anything reads the proxy: the launch options, the geoip
+            # fill and the relay all go through effective_proxy(). None means
+            # "nothing to draw" and keeps the old value, so a profile resumes
+            # where it left off when sticky is switched off and on again.
+            profile.sticky_port = (
+                next_sticky_port(profile.proxy, profile.sticky_port) or profile.sticky_port
+            )
+
             options = profile.to_camoufox_launch_options()
             options["headless"] = headless
             if window_size:
@@ -1073,18 +1201,26 @@ class ProfileManager:
             # so the profile is the same computer each session instead of new
             # hardware every time. The profile's own overrides still win, and geo,
             # timezone and WebRTC stay dynamic so they follow the proxy.
-            pinned = profile.fingerprint
-            if not pinned:
-                # resolve() can do network I/O (it fetches the uBlock addon on a
-                # fresh install). It used to have to stay synchronous, because
-                # the whole Profile was written back afterwards and an await here
-                # would let a concurrent rename be reverted. The write below now
-                # names only the columns a launch owns, so there is nothing left
-                # for an await to clobber; moving this off the event loop is a
-                # separate change, and this comment is the note that it is safe.
-                pinned = fingerprint_store.resolve(options)
-                if pinned:
-                    profile.fingerprint = pinned
+            if profile.fingerprint_mode == FingerprintMode.PINNED:
+                pinned = profile.fingerprint
+                if not pinned:
+                    # resolve() can do network I/O (it fetches the uBlock addon on
+                    # a fresh install). It used to have to stay synchronous,
+                    # because the whole Profile was written back afterwards and an
+                    # await here would let a concurrent rename be reverted. The
+                    # write below now names only the columns a launch owns, so
+                    # there is nothing left for an await to clobber; moving this
+                    # off the event loop is a separate change, and this comment is
+                    # the note that it is safe.
+                    pinned = fingerprint_store.resolve(options)
+                    if pinned:
+                        profile.fingerprint = pinned
+            else:
+                # A different real device every launch, and the stored pin is
+                # left untouched so turning this off returns the profile to the
+                # machine it had rather than drawing it a new one.
+                pinned = _draw_random_machine(profile, options)
+
             if pinned:
                 options["config"] = {**pinned, **options.get("config", {})}
 
@@ -1094,7 +1230,9 @@ class ProfileManager:
             # a concurrent editor is holding. Starting a browser is not an edit.
             profile.last_used = datetime.now()
             profile.updated_at = profile.last_used
-            await self.storage.set_launch_pin(profile_id, profile.fingerprint, profile.last_used)
+            await self.storage.set_launch_pin(
+                profile_id, profile.fingerprint, profile.last_used, sticky_port=profile.sticky_port
+            )
 
             await self.storage.log_usage(
                 UsageStats(
@@ -1105,7 +1243,7 @@ class ProfileManager:
             # After the write on purpose: this only touches the launch options, so it
             # cannot clobber the row, and it is the first await that is allowed to run
             # between reading the profile and saving it.
-            await proxy_check.fill_what_geoip_would_have(profile.proxy, options)
+            await proxy_check.fill_what_geoip_would_have(profile.effective_proxy(), options)
 
             # Route through a loopback proxy we control, so the upstream can
             # be switched off and back on while the browser runs. Playwright
@@ -1117,7 +1255,7 @@ class ProfileManager:
             #
             # Credentials stop at this process as a side effect: the browser
             # is handed a loopback address with no auth on it.
-            upstream = local_proxy.upstream_from_config(profile.proxy)
+            upstream = local_proxy.upstream_from_config(profile.effective_proxy())
             if upstream is not None:
                 port = await self.local_proxies.start(
                     profile_id, upstream, paused=bool(profile.proxy_paused)
@@ -1162,6 +1300,31 @@ class ProfileManager:
                         f"proxy-toggle extension NOT attached for {profile_id} "
                         "(template missing or deploy failed — see earlier warning)"
                     )
+
+            # The relaunch button. Unconditional, unlike the proxy toggle: a
+            # profile with no proxy still benefits from closing and reopening in
+            # one click, and the launch it goes through is what redraws the
+            # machine and wipes the data when the profile asks for those.
+            relaunch_dir = _prepare_relaunch_extension(profile)
+            if relaunch_dir:
+                addons = list(options.get("addons") or [])
+                addons.append(relaunch_dir)
+                options["addons"] = addons
+                logger.info(f"relaunch extension attached for {profile_id}: {relaunch_dir}")
+            else:
+                logger.warning(
+                    f"relaunch extension NOT attached for {profile_id} "
+                    "(template missing or deploy failed — see earlier warning)"
+                )
+
+            # Last, because it has to see every addon: the proxy toggle above,
+            # the relaunch button, Dark Reader from to_camoufox_launch_options,
+            # and anything else that got attached. Without it their buttons sit
+            # behind the puzzle piece, which for these two reads as a feature
+            # that did not load.
+            from camoufox_pm.core.toolbar import with_pinned_addons
+
+            with_pinned_addons(options)
 
             session = await self.browser_sessions.launch(
                 profile_id, options, on_exit=self._on_browser_exit
@@ -1250,6 +1413,107 @@ class ProfileManager:
         )
         return profile
 
+    async def _wipe_if_asked(
+        self, profile_id: str, *, attempts: int = 4, delay: float = 0.5
+    ) -> bool:
+        """Wipe a profile's data when it asked for that, or when one is owed.
+
+        The one implementation of the auto-wipe, called from every route a
+        browser can leave by: ``close_browser``, ``close_all_browsers`` (the
+        manager's own shutdown and ``/system/restart`` go through it) and
+        ``_on_browser_exit`` (the window's X, a crash, the process watchdog).
+        Those are three separate paths -- ``close()`` pops the session before
+        terminating it, so a later ``_handle_exit`` returns early and never
+        reaches ``on_exit`` -- and a hook in only one of them would skip two.
+
+        ``wipe_pending`` is set *before* the first attempt and cleared only
+        once the directory is gone, so a process that dies mid-wipe leaves the
+        mark standing without anything having to write it on the way out.
+
+        Retries because on Windows a file is routinely still locked for a
+        moment after Firefox exits, and ``clear_profile_data`` deliberately
+        does not ignore errors. When the retries run out the mark stays and the
+        caller is told: the next launch finishes the job before opening, so the
+        wipe is owed rather than lost.
+
+        Returns True when nothing was owed or the wipe completed.
+        """
+        profile = await self.get_profile(profile_id)
+        if not profile:
+            return True
+        if not (profile.clear_data_on_close or profile.wipe_pending):
+            return True
+
+        try:
+            await self.storage.set_wipe_pending(profile_id, True)
+        except Exception as exc:  # noqa: BLE001 - teardown must not break
+            logger.warning(f"Could not mark a pending wipe on {profile_id}: {exc}")
+
+        last: Exception | None = None
+        for attempt in range(1, attempts + 1):
+            try:
+                await self.clear_profile_data(profile_id)
+                await self.storage.set_wipe_pending(profile_id, False)
+                logger.info(f"Wiped {profile_id} on close")
+                return True
+            except Exception as exc:  # noqa: BLE001 - every failure path is a retry
+                last = exc
+                if attempt < attempts:
+                    await asyncio.sleep(delay)
+
+        logger.warning(
+            f"Could not wipe {profile_id} after {attempts} attempts: {last}. "
+            "The wipe stays pending and the next launch will finish it."
+        )
+        return False
+
+    async def relaunch_profile(self, profile_id: str) -> dict[str, Any]:
+        """Close a profile's browser and open it again, obeying its settings.
+
+        No new proxy or fingerprint logic: ``launch_browser`` already draws the
+        sticky port and resolves the machine from ``fingerprint_mode`` on every
+        launch, so going through it is what makes a relaunch a genuinely new
+        session rather than a cosmetic restart. The wipe is not done here
+        either -- ``close_browser`` does it through the shared step -- so the
+        button obeys the checkbox by construction and no wipe can race a launch.
+
+        What can be checked is checked *before* closing: closing in order to
+        then discover the browser cannot open loses the user's window for
+        nothing. What fails after the close is logged, because by then the
+        browser that could have shown it is gone.
+        """
+        profile = await self.get_profile(profile_id)
+        if not profile:
+            raise ValueError(f"Profile with ID {profile_id} not found")
+
+        lease = await self.storage.get_lease(profile_id)
+        if lease is not None and lease[0] not in (None, self.lease_holder):
+            if not lease_expired(lease[1]):
+                raise ProfileLocked(profile_id, lease[0])
+
+        # Imported here rather than at module scope, the way scripts/prelaunch.py
+        # does it. A build that is absent means the launch after the close would
+        # fail, so the close must not happen. Not being able to *check* is a
+        # different thing: let the launch try and report its own error instead
+        # of refusing over a question we could not ask.
+        try:
+            from camoucat.multiversion import get_active_path
+
+            no_build = get_active_path() is None
+        except Exception as exc:  # noqa: BLE001 - an unanswerable check is not a refusal
+            logger.warning(f"Could not check for an installed browser build: {exc}")
+            no_build = False
+        if no_build:
+            raise ValueError(
+                "No usable browser build is installed, so this profile could not be "
+                "reopened. Nothing was closed. Run `camoucat fetch` and try again."
+            )
+
+        await self.close_browser(profile_id)
+        result = await self.launch_browser(profile_id)
+        await self.storage.log_usage(UsageStats(profile_id=profile_id, action="relaunch"))
+        return result
+
     async def _on_browser_exit(self, profile_id: str) -> None:
         """Record usage when a browser exits on its own (e.g. the user closes it)."""
         try:
@@ -1262,6 +1526,10 @@ class ProfileManager:
             )
         except Exception as exc:  # noqa: BLE001 - logging must never break teardown
             logger.warning(f"Failed to log browser exit for {profile_id}: {exc}")
+        try:
+            await self._wipe_if_asked(profile_id)
+        except Exception as exc:  # noqa: BLE001 - teardown must not break
+            logger.warning(f"Auto-wipe failed for {profile_id}: {exc}")
 
     async def close_browser(self, profile_id: str) -> dict[str, Any]:
         """Close the browser running for a profile, and hand its lease back."""
@@ -1276,6 +1544,9 @@ class ProfileManager:
         await self.storage.log_usage(
             UsageStats(profile_id=profile_id, action="close_browser", details={"forced": True})
         )
+        # close_and_release does not go through _handle_exit, so on_exit never
+        # fires on this path: the wipe has to be asked for here as well.
+        await self._wipe_if_asked(profile_id)
         return {
             "status": "closed",
             "profile_id": profile_id,
@@ -1287,8 +1558,22 @@ class ProfileManager:
         return self.browser_sessions.list_active()
 
     async def close_all_browsers(self) -> dict[str, Any]:
-        """Close every active browser."""
+        """Close every active browser.
+
+        The ids are taken before closing because ``close_all`` answers with a
+        count and empties ``active_sessions`` on the way, so afterwards there is
+        nothing left to say which profiles these were. The wipe runs per profile
+        for the same reason it runs in ``close_browser``: this path reaches
+        ``close_and_release`` directly and never fires ``on_exit``, and the
+        manager's own shutdown and ``/system/restart`` both come through here.
+        """
+        profile_ids = list(self.browser_sessions.active_sessions.keys())
         count = await self.browser_sessions.close_all()
+        for profile_id in profile_ids:
+            try:
+                await self._wipe_if_asked(profile_id)
+            except Exception as exc:  # noqa: BLE001 - one profile must not stop the rest
+                logger.warning(f"Auto-wipe failed for {profile_id}: {exc}")
         return {
             "status": "completed",
             "closed_count": count,
@@ -1350,6 +1635,52 @@ def _bundled_extension_dir() -> Path | None:
         return Path(override)
     guess = Path(__file__).resolve().parent.parent / "_bundled_ext" / "proxy-toggle"
     return guess if guess.is_dir() else None
+
+
+def _relaunch_extension_dir() -> Path | None:
+    """Find the template directory of the relaunch extension.
+
+    An env var wins, then the per-install copy inside the package -- the same
+    order as the proxy toggle's, so an override behaves the same for both.
+    """
+    override = os.environ.get("CPM_RELAUNCH_EXT_DIR")
+    if override and Path(override).is_dir():
+        return Path(override)
+    guess = Path(__file__).resolve().parent.parent / "_bundled_ext" / "relaunch"
+    return guess if guess.is_dir() else None
+
+
+def _prepare_relaunch_extension(profile) -> str | None:
+    """Copy the relaunch extension into the profile and inject its config.
+
+    Same shape as the proxy toggle's, including the absolute path: Camoufox
+    passes it through an env var the browser process reads, and that process
+    does not inherit the launcher's CWD.
+
+    The config carries no profile state beyond the id. The button asks the
+    manager to relaunch and the manager reads the profile itself, so a stale
+    copy of a setting cannot reach the browser.
+    """
+    template = _relaunch_extension_dir()
+    if template is None:
+        logger.warning("relaunch template not found in package; skipping")
+        return None
+    storage = Path(profile.get_storage_path()).resolve()
+    storage.mkdir(parents=True, exist_ok=True)
+    dst = (storage / "_relaunch_ext").resolve()
+    try:
+        if dst.exists():
+            shutil.rmtree(dst, ignore_errors=True)
+        shutil.copytree(template, dst)
+        cfg = {
+            "profile_id": profile.id,
+            "manager_url": os.environ.get("CPM_MANAGER_URL", "http://127.0.0.1:8000"),
+        }
+        (dst / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
+        return str(dst)
+    except Exception as exc:  # noqa: BLE001 - never block a launch over this
+        logger.warning(f"Could not deploy relaunch extension: {exc}")
+        return None
 
 
 def _prepare_proxy_toggle_extension(profile) -> str | None:

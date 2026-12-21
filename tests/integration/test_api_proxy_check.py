@@ -319,7 +319,10 @@ async def test_a_proxy_changed_during_a_check_keeps_no_answer(client, slow_exit)
     answer = await checking
 
     profile = (await client.get(f"/api/profiles/{profile_id}")).json()
-    assert profile["proxy_config"]["server"] == "new.example.com:8080", "the edit was reverted"
+    assert (profile["proxy_config"]["host"], profile["proxy_config"]["port"]) == (
+        "new.example.com",
+        8080,
+    ), "the edit was reverted"
     assert profile["proxy_check"] is None, "an answer about the old proxy was kept"
     # The caller still gets its answer; it is simply recorded nowhere.
     assert answer.json()["reachable"] is True

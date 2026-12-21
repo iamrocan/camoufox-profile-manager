@@ -2,6 +2,7 @@
 API routes for managing profiles.
 """
 
+import asyncio
 import re
 import shutil
 import tempfile
@@ -24,6 +25,7 @@ from camoufox_pm.api.models.profiles import (
     BrowsersCloseAllResponse,
     ClearGeographyRequest,
     ClearGeographyResponse,
+    FingerprintModeRequest,
     ProfileCloneRequest,
     ProfileCreateRequest,
     ProfileLaunchRequest,
@@ -45,6 +47,11 @@ from camoufox_pm.core.leases import ProfileLocked
 from camoufox_pm.core.models import BrowserSettings, ProfileStatus, ProxyConfig
 
 router = APIRouter()
+
+# Strong references to in-flight relaunches. The event loop only holds weak
+# ones, so without this a relaunch suspended between the close and the launch
+# could be garbage-collected and leave the profile closed for good.
+_relaunch_tasks: set[asyncio.Task[None]] = set()
 
 # Maps the deprecated flattened update fields onto their browser_settings keys.
 _FLATTENED_BROWSER_FIELDS = {
@@ -144,6 +151,8 @@ async def create_profile(request: ProfileCreateRequest):
             generate_fingerprint=request.generate_fingerprint,
             notes=request.notes,
             fingerprint_preset=request.fingerprint_preset,
+            fingerprint_mode=request.fingerprint_mode,
+            clear_data_on_close=bool(request.clear_data_on_close),
         )
 
         logger.info(f"Created profile: {profile.name} (ID: {profile.id})")
@@ -221,6 +230,10 @@ async def update_profile(profile_id: str, request: ProfileUpdateRequest):
             updates["proxy_config"] = sent["proxy_config"]
         if "notes" in sent:
             updates["notes"] = sent["notes"]
+        # None means "not sent" here rather than "clear it": the flag is a
+        # boolean, so there is nothing to clear it to.
+        if sent.get("clear_data_on_close") is not None:
+            updates["clear_data_on_close"] = sent["clear_data_on_close"]
 
         # Not a field of the profile: the version this edit was based on, used
         # to refuse the save if someone else got there first.
@@ -409,7 +422,7 @@ async def check_profile_proxy(profile_id: str):
     if not profile:
         raise HTTPException(status_code=404, detail=f"Profile with ID {profile_id} not found")
 
-    result = await proxy_check.check(profile.proxy, profile.browser_settings)
+    result = await proxy_check.check(profile.effective_proxy(), profile.browser_settings)
 
     # Kept on the profile so the list can show this answer later. A check the
     # user asked for is the only thing that writes it — nothing here polls.
@@ -822,6 +835,56 @@ async def toggle_profile_proxy(profile_id: str):
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
+@router.post(
+    "/profiles/{profile_id}/relaunch",
+    status_code=status.HTTP_202_ACCEPTED,
+    operation_id="relaunch_profile",
+    summary="Close this profile's browser and open it again.",
+    description=(
+        "Accepts the request and does the work in a task of its own, so the "
+        "caller gets an answer before the browser goes away. A relaunch goes "
+        "through the ordinary launch path, so it draws the next sticky proxy "
+        "port, resolves the machine from fingerprint_mode, and wipes the "
+        "profile's data when clear_data_on_close is set. What can be checked "
+        "is checked before anything is closed: 404 for an unknown profile, 409 "
+        "when another instance holds the lease, 400 when no browser build is "
+        "installed. A failure after the close is only in the manager's log, "
+        "because by then the browser that asked for it is gone."
+    ),
+)
+async def relaunch_profile(profile_id: str):
+    """Relaunch a profile, answering before the browser is torn down.
+
+    The caller is normally the relaunch button inside the very browser this
+    closes, so it cannot wait: Starlette can cancel a request handler when the
+    client disconnects, and the client here is what we are about to kill. The
+    pre-flight checks run inline so a refusal still reaches a caller that is
+    able to read it; everything after them runs detached.
+    """
+    profile_manager = get_profile_manager()
+    profile = await profile_manager.get_profile(profile_id)
+    if not profile:
+        raise HTTPException(status_code=404, detail=f"Profile with ID {profile_id} not found")
+
+    async def _run() -> None:
+        try:
+            await profile_manager.relaunch_profile(profile_id)
+        except Exception as exc:  # noqa: BLE001 - nobody is left to raise to
+            logger.error(f"Relaunch failed for profile {profile_id}: {exc}")
+
+    # Held in a set so the loop's weak reference cannot collect the task
+    # mid-relaunch, leaving the profile closed and never reopened.
+    task = asyncio.create_task(_run())
+    _relaunch_tasks.add(task)
+    task.add_done_callback(_relaunch_tasks.discard)
+
+    return ApiResponse(
+        success=True,
+        message="Relaunching; the browser will close and open again.",
+        data=None,
+    )
+
+
 @router.put(
     "/profiles/{profile_id}/startup-url",
     response_model=ProfileResponse,
@@ -849,6 +912,37 @@ async def set_profile_startup_url(profile_id: str, body: StartupUrlRequest):
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
         logger.error(f"Failed to set the startup URL for profile {profile_id}: {e}")
+        raise HTTPException(status_code=500, detail=str(e)) from e
+
+
+@router.put(
+    "/profiles/{profile_id}/fingerprint-mode",
+    response_model=ProfileResponse,
+    operation_id="set_profile_fingerprint_mode",
+    summary="Choose whether this profile keeps one machine or draws a new one.",
+    description=(
+        "'pinned' resolves one device and replays it on every launch. "
+        "'random_os' draws a different captured real device each launch, "
+        "keeping the profile's OS; 'random_all' lets the OS vary too. The "
+        "random modes leave the stored pin alone, so switching back to "
+        "'pinned' returns the profile to the machine it had rather than "
+        "drawing it a new one. Takes effect on the next launch."
+    ),
+)
+async def set_profile_fingerprint_mode(profile_id: str, body: FingerprintModeRequest):
+    """Set how this profile picks the machine it presents."""
+    try:
+        profile_manager = get_profile_manager()
+        updated = await profile_manager.set_fingerprint_mode(profile_id, body.mode)
+        return ProfileResponse.from_profile(updated)
+    except HTTPException:
+        raise
+    except StaleWriteError:
+        raise
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except Exception as e:
+        logger.error(f"Failed to set the fingerprint mode for profile {profile_id}: {e}")
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 

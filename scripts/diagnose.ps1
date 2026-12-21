@@ -55,7 +55,7 @@ foreach ($f in 'python.exe', 'pythonw.exe', 'camoufox-pm.exe') {
 $probe = @"
 import sys
 print(sys.version)
-for m in ('camoufox_pm','uvicorn','fastapi','sqlalchemy','playwright','camoufox','webview'):
+for m in ('camoufox_pm','uvicorn','fastapi','sqlalchemy','playwright','camoucat','webview'):
     try:
         __import__(m)
         print('%-14s OK' % m)
@@ -123,19 +123,19 @@ if (Test-Path $lnk) {
 # The browser is a separate ~200 MB download, and install.py fetches it after
 # the dependencies -- so a sync that failed leaves the manager starting fine and
 # every profile launch failing, which is not obviously the same problem.
-"=== 14 NAVEGADOR CAMOUFOX (hace falta para lanzar perfiles) ==="
-$bv = (& $py -m camoufox version 2>&1 | Out-String)
+"=== 14 NAVEGADOR CAMOUCAT (hace falta para lanzar perfiles) ==="
+$bv = (& $py -m camoucat version 2>&1 | Out-String)
 if ($bv -match 'No module named') {
     "no se puede comprobar: falta el paquete camoufox (ver seccion 7)"
 } else {
     $inst = ([regex]::Match($bv, 'Installed\s+(\S+)')).Groups[1].Value
     $cur = ([regex]::Match($bv, 'Current browser\s+(\S+)')).Groups[1].Value
-    if ($inst -eq 'Yes') { "instalado, " + $cur } else { "NO DESCARGADO  <-- descargalo con: .venv\Scripts\python.exe -m camoufox fetch" }
+    if ($inst -eq 'Yes') { "instalado, " + $cur } else { "NO DESCARGADO  <-- descargalo con: .venv\Scripts\python.exe -m camoucat fetch" }
 }
 # The binary that actually gets launched, and the one SAC judges. It is a
 # third-party Firefox build and is never signed, so with SAC on this is where
 # a profile launch dies -- after the manager has opened and looked fine.
-$exe = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'camoufox\camoufox\Cache\browsers') -Filter camoufox.exe -Recurse -EA SilentlyContinue | Select-Object -First 1
+$exe = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'camoufox\camoufox\Cache\browsers') -Include camoucat.exe,camoufox.exe -Recurse -EA SilentlyContinue | Select-Object -First 1
 if ($exe) {
     "firma del navegador    : " + (Get-AuthenticodeSignature $exe.FullName).Status
     $sac = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy' -EA SilentlyContinue).VerifiedAndReputablePolicyState

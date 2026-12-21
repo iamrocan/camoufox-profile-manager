@@ -5,6 +5,12 @@ has not seen it before. Claude Code's memory and `.claude/` do not travel:
 memory lives outside the repository and `.claude/` is ignored, so anything
 worth knowing on the next machine has to be written down here.
 
+The launcher this drives is **camoucat**, which is Camoufox renamed: same
+author, same project, new name and new package since December 2026. The
+`camoufox` package on PyPI is deprecated and says so in its own summary. Our
+package, our folders and our executable are still called `camoufox_pm` and
+`camoufox-pm`: renaming those would move every install's paths for no gain.
+
 This is a fork of [polyackiy/camoufox-profile-manager](https://github.com/polyackiy/camoufox-profile-manager)
 with a Spanish/English interface, a per-profile proxy pause, a clear-browser-data
 action, a per-profile uBlock toggle, and `install.py`. `origin` is the fork and
@@ -16,16 +22,19 @@ action, a per-profile uBlock toggle, and `install.py`. `origin` is the fork and
 git clone https://github.com/iamrocan/camoufox-profile-manager.git
 cd camoufox-profile-manager
 uv sync --extra dev --extra desktop     # dev brings pytest, ruff, mypy
-.venv/Scripts/camoufox fetch            # the browser itself, ~200 MB
+.venv/Scripts/camoucat fetch            # the browser itself, ~1.3 GB
 ```
 
-**Python 3.10 to 3.13**, despite `requires-python = ">=3.10"`. `uv.lock` pins
-numpy 2.2.6, which camoufox and fpgen both pull in and which ships no wheel for
-3.14; uv then tries to build it from source, fails, and leaves the environment
-with nothing in it. The app comes up with `No module named 'uvicorn'`, which
-names neither Python nor numpy, so it is worth recognising. `install.py` checks
-this before downloading anything and `MAX_PYTHON` is where the cap lives --
-raise it when the lock moves to a numpy that has the wheels.
+**Python 3.11 to 3.14.** The floor is camoucore's (`>=3.11`); the ceiling is
+its `<3.15` and the lock's numpy, which at 2.4.6 does publish cp314 wheels. The
+3.13 cap that used to be here was numpy 2.2.6's, and it is gone with the
+migration. `install.py` checks this before downloading anything, and
+`MAX_PYTHON` is where it lives.
+
+Worth recognising if the check is ever bypassed: a Python with no wheel makes
+uv build numpy from source, which fails without a C toolchain and leaves the
+environment with nothing in it. The app then comes up with
+`No module named 'uvicorn'`, which names neither Python nor numpy.
 
 Get that Python from python.org, not from `uv python install`: the interpreters
 uv downloads are not PSF-signed, and Smart App Control blocks them.
@@ -116,7 +125,7 @@ manager. Changing only `web/src` plus a rebuild does not.
 
 ## Smart App Control blocks the console scripts
 
-On Windows 11 with Smart App Control on, `camoufox-pm.exe` and `camoufox.exe`
+On Windows 11 with Smart App Control on, `camoufox-pm.exe` and `camoucat.exe`
 are blocked: "part of this app has been blocked", or in a console *"Una
 directiva de Control de aplicaciones bloqueo este archivo"*, with CodeIntegrity
 3033/3077/3118 in the event log. Neither pip nor uv ships those files; they
@@ -152,7 +161,7 @@ call from it is an ordinary call. Do not reach for PowerShell here again.
 ### SAC and this app cannot both run
 
 Everything above keeps *our* code on signed binaries. It does not save the
-browser. `camoufox.exe` is a third-party Firefox build and is **NotSigned**, so
+browser. `camoucat.exe` is a third-party Firefox build and is **NotSigned**, so
 on a machine with SAC on, launching a profile is blocked however the manager
 got started. The manager opens, the interface works, and the browser never
 appears.
@@ -224,14 +233,14 @@ pull that adds an import without the package behind it leaves a manager that
 will not boot, which is worse than the state before the pull.
 
 The browser is checked **after** the code, on purpose. A pull that moves
-camoufox moves the build it pairs with, so asking first would answer about the
+camoucat moves the build it pairs with, so asking first would answer about the
 version being replaced.
 
-**The target is the paired build, not the newest one.** camoufox stamps each of
+**The target is the paired build, not the newest one.** camoucat stamps each of
 its releases with the browser build it was built and tested against --
-`camoufox.browser_pin.load_pin()` reads it -- and launching any other build
-makes camoufox warn that *"other builds may not be compatible"* and tell you to
-run `camoufox set --release`. The fingerprint patches are built against a
+`camoucat.browser_pin.load_pin()` reads it -- and launching any other build
+makes camoucat warn that *"other builds may not be compatible"* and tell you to
+run `camoucat set --release`. The fingerprint patches are built against a
 particular browser, so an antidetect browser running an untested combination is
 the wrong kind of unusual. The browser therefore moves when the *package* moves
 (`git pull` plus `uv sync`), and prelaunch keeps the two in step rather than
@@ -242,13 +251,13 @@ stable and left the install two releases ahead of its package.
 So "is our browser the latest?" is the wrong question to optimise for. Being
 behind the newest release is the normal, intended state.
 
-### Updating the browser means updating camoufox
+### Updating the browser means updating camoucat
 
 There is no separate browser update, and no version of this to pick by hand.
 The pin moves when the package moves, so the whole operation is:
 
 ```bash
-uv lock --upgrade-package camoufox
+uv lock --upgrade-package camoucat
 uv run --extra dev --extra desktop pytest -q
 ```
 
@@ -256,27 +265,25 @@ and the launcher fetches the matching build on the next launch. Run the tests
 before committing the lock, because the browser is where the fingerprinting
 lives and the suite is what notices.
 
-**0.5.9 was held back for exactly that reason (checked 2026-11-08).** It pairs
-with 158.0.1-beta.41 and resolves cleanly -- only camoufox moves in the lock,
-and `playwright <1.63` leaves our own `<1.61` cap binding -- but
-`test_the_two_local_origins_are_different_sites` fails on it, and not
-intermittently:
+**The canvas regression that held this at camoufox 0.5.7 is fixed.** On
+camoufox 0.5.9 / browser 158, `test_the_two_local_origins_are_different_sites`
+failed consistently -- canvas randomisation went from per site per session to
+changing on every read, which announces that it is randomised, the opposite of
+the job. On camoucat 0.5.12 / browser 159.0-beta.48 that test passes. If it
+ever comes back, `stable_canvas` is the per-profile mitigation.
 
-```
-the same site drifted inside one session: c89986f233bcc95e vs 18783082dfefe009
-```
+Note that `get_active_path()` returns the build matching the pin and `None`
+when it is absent, so after a package upgrade the browser cannot launch at all
+until the paired build is fetched. "No active path" means "what is installed is
+unusable", not "nothing is installed".
 
-Canvas randomisation is per site per session on 156, and on 158 it changes on
-every read. That matters here more than a failing test usually would: a real
-browser hands the same site the same canvas twice in one session, so a canvas
-that moves every time it is read announces that it is randomised. `stable_canvas`
-still works and still pins it per profile, which is the mitigation if this is
-ever taken anyway. Re-check when 0.5.10 lands.
-
-Note too that 0.5.9 changed `get_active_path()` to return the build matching the
-pin and `None` when it is absent -- so after a package upgrade the browser
-cannot launch at all until the paired build is fetched, and "no active path"
-means "what is installed is unusable", not "nothing is installed".
+**camoucat finds the old folders on purpose.** Its `Product` carries
+`aliases=('camoufox',)`, so `INSTALL_DIR` on a machine that ever had camoufox
+stays `%LOCALAPPDATA%\camoufox\camoufox\Cache` and the browser builds land
+beside the old ones. That is good for an upgrade and bad for a sandbox:
+redirecting `LOCALAPPDATA` does **not** isolate a second install, which was
+measured. `CAMOUCAT_EXECUTABLE_PATH` (falling back to `CAMOUFOX_*`) is what
+points a launch at a specific build without touching the managed directory.
 
 Three things about it are load-bearing rather than incidental:
 
@@ -290,7 +297,7 @@ far longer than anyone waits for a window.
 is a 1.3 GB download; doing that invisibly is indistinguishable from a shortcut
 that does nothing, which this project has already lost days to. So when there is
 something to fetch, prelaunch re-runs itself with `--run-update` in a **new
-console window** that says what is happening and shows camoufox's own progress
+console window** that says what is happening and shows camoucat's own progress
 bar, and that window launches the manager when it is done.
 
 **It starts the manager detached.** `DETACHED_PROCESS` plus a new process group.
@@ -300,7 +307,38 @@ later. Detaching leaves the manager without a console, so its output goes to
 `data/manager.log` instead of at handles that are not there; a shortcut-launched
 manager previously logged nowhere at all.
 
-`camoufox set --release` and `camoufox set <repo>/<channel>` **do not download
+### Side-loaded extension buttons need pinning
+
+Since Firefox 109 an extension's button goes into the unified-extensions panel
+-- the puzzle piece -- not the toolbar, and a side-loaded one stays there. The
+addons camoucat bundles are placed on the toolbar for us; the proxy-toggle
+extension and Dark Reader, which this project attaches at launch, are not. For
+the proxy toggle that is the whole feature: a button two clicks deep reads as
+one that did not load.
+
+`core/toolbar.py` writes `browser.uiCustomization.state`, and
+`with_pinned_addons()` is called in `profile_manager` once every addon is
+attached -- it has to see all of them, so it runs last, after the proxy toggle.
+
+Two things were measured rather than assumed. The state names only `nav-bar`
+and `unified-extensions-area`; Firefox restores everything left out, so it does
+not go stale when a release changes the toolbar. And the widget id is the addon
+id lowercased with every character outside `[a-z0-9_-]` replaced -- **hyphens
+survive**. A tidier `[^a-zA-Z0-9_]` turns `proxy-toggle@camoufox-pm` into
+`proxy_toggle_camoufox_pm`, which names a widget that does not exist and
+silently pins nothing. The ids in `tests/unit/test_toolbar.py` are what Firefox
+actually wrote, read back out of a profile.
+
+### Addons are inside the build now
+
+camoucat bundles its default addons (uBlock Origin) inside each browser build
+and downloads none: `addons.get_addon_path` takes an `executable_path` and
+reads from the build. There is no shared addons directory and no
+`download_and_extract` to borrow any more, which is why `core/dark_reader.py`
+fetches and unpacks the extension itself, into `data/addons` beside the profile
+database. Ours to keep working the next time upstream moves its own addons.
+
+`camoucat set --release` and `camoucat set <repo>/<channel>` **do not download
 anything.** They write `config.json` and return; only the form that names a
 version reaches the install path, and `fetch` is the half that puts a build on
 disk. Worse, it drops `active_version` on
@@ -334,7 +372,7 @@ and run it for real once.
 To put a machine back together after an interrupted or half-done update:
 
 ```bash
-.venv/Scripts/python.exe -m camoufox fetch
+.venv/Scripts/python.exe -m camoucat fetch
 ```
 
 **The consequence worth knowing:** updating the browser does not touch pinned
@@ -343,6 +381,172 @@ with. That is what `is_outdated()` and `refresh_browser_version()` are for, and
 the Máquina section of each profile offers the one-click fix. Making the update
 automatic means profiles now go stale on their own, where before the user moved
 browser and pins together.
+
+## One machine, or a new one each launch
+
+A profile's `fingerprint_mode` is `pinned`, `random_os` or `random_all`.
+Pinned is the default and the original behaviour: resolve the machine once,
+replay it, so the profile is the same computer every session. The random modes
+draw a different device on every launch and break that on purpose, for work
+where nothing should tie one run to the next.
+
+**They draw from the captured device presets, not from generation**, and that
+is the whole reason the feature works. camoucat derives a generated machine
+from the host so two launches present the same GPU and core count; measured
+before building this, four launches in a row returned the identical machine,
+with only the screen varying and only across processes. The 284 presets
+(168 Windows, 57 macOS, 59 Linux) are what actually changes the hardware, and
+each is a combination that exists in the wild.
+
+Two things the implementation has to get right, both found by getting them
+wrong first:
+
+**The constraints follow the drawn device, before it is resolved.** Left alone
+they carry the profile's own OS, which wins over the preset -- drawing macOS
+devices while asking for Windows returned Windows every time. `preset_os()`
+reads the platform off the raw preset so `options["os"]` can be set first.
+
+**The mode is stored as its value, not the enum.** `use_enum_values` only
+applies at validation, so `profile.fingerprint_mode = FingerprintMode.X`
+leaves the member on the model and serialises as `FingerprintMode.X`. That
+round-trips to an unknown value and falls back to pinned: the setting appears
+to save and silently does not. It was written to the database that way once.
+
+The stored pin is kept while a random mode is on, so switching back returns
+the profile to the machine it had rather than drawing it a new one.
+
+Known limitation, and not ours: `navigator.hardwareConcurrency` still comes
+out as the host's core count whatever the preset says. It is the same upstream
+data gap as the known-failing
+`test_creating_from_a_preset_pins_that_device`.
+
+## A proxy that draws a new port each launch
+
+A proxy has a `host` and a `port` of its own, and `server` is only the derived
+`host:port` string, kept so the older call sites did not have to change. A
+proxy is either rotating, which is what every existing profile stays, or
+sticky. Rotating uses `port` verbatim. Sticky draws a port from a range that
+starts at the configured one and runs 9999 ports further, capped at 65535, so a
+start of 60000 gives 60000 to 65535 and never a port Firefox cannot open.
+`port_mode` says how: `incremental` takes the last port and adds one, wrapping
+to the start at the end of the range, and `random` draws from the range. It is
+only read while `sticky` is on. A last port from outside the current range --
+the user moved the start -- comes back to the start rather than walking the old
+range.
+
+**The drawn port is profile state, not configuration.** The obvious home is
+`proxy_config`, and it is wrong: the web form rebuilds `proxy_config` from the
+fields it knows and the API replaces the whole blob, so a counter stored inside
+it is wiped by any edit of the proxy, a changed password included. It lives in
+its own `sticky_port` column, written by `set_launch_pin`, which already owns
+what a launch writes, and `database.py`'s own upsert names only the columns a
+save owns, so neither `save_profile` nor the version-guarded `update_profile`
+touches it. A launch therefore does not write the whole row, bump `row_version`
+or move `updated_at` beyond what `set_launch_pin` did already.
+
+**`Profile.effective_proxy()` is the only place the substitution happens**, and
+it has four consumers, not three: the launch options, the local relay, the
+proxy check, and the geoip fill. The last is the subtle one.
+`fill_what_geoip_would_have` reaches the internet *through* the proxy to find
+the exit address, and writes what it finds into `webrtc:ipv4` and the timezone.
+Reading the stored port there would make a profile report a WebRTC address and
+timezone belonging to a different exit than its own traffic, which is worse than
+applying no spoof at all. Anything new that reads a profile's proxy goes through
+`effective_proxy()` too.
+
+**A paused sticky profile still consumes a port.** It looks wasteful to draw
+for a launch that is not using the proxy, but the relay lets the proxy be
+toggled while the browser runs, so a launch that starts paused can become a
+proxied session later. Skipping the draw would put that session on the previous
+session's exit IP, which is the one thing sticky exists to avoid. SOCKS skips
+the relay and hands the proxy to Playwright directly; the drawn port reaches the
+browser on that path as well, and a test covers it.
+
+The stored port survives both an edit of the proxy and switching sticky off, so
+switching it back on resumes the sequence rather than restarting it. A launch
+that drew nothing writes null.
+
+**The form refuses a host with no valid port, and that guard is client-side on
+purpose.** `port` has no server-side constraint. Adding `ge=1` would make every
+profile whose legacy address carried no port (`gw.example.com` alone) fail to
+load at all, over a field the user can fix in the form in a second. Those rows
+load with the host kept and port 0, and the form is where it gets refused when
+they are next edited. An existing database upgrades in place: each legacy
+`host:port` string splits on load and every profile defaults to rotating, which
+was checked against a real database's three proxied profiles.
+
+## Auto-wipe on close, and the relaunch button
+
+A profile can clear its browser data every time it closes, and carries a
+button in its own toolbar that closes and reopens it in one click. The two
+are one feature: the relaunch goes through `close_browser` and then
+`launch_browser`, so it obeys whatever the profile is configured to change --
+the next sticky port, the machine for its `fingerprint_mode`, and the wipe.
+
+**There are three close paths, not one**, and that was measured rather than
+assumed. `close_browser` (the manager's button) calls `close_and_release`.
+An external close -- the window's X, a crash, the watchdog -- goes through
+`_handle_exit`, which is the only one that fires `session.on_exit` and so
+`_on_browser_exit`. And `close_all_browsers`, which the manager's own
+shutdown and `/system/restart` both use, calls `close_and_release` per
+session and fires neither hook. `BrowserSessions.close()` pops the session
+before terminating it, so a later `_handle_exit` returns early and never
+reaches `on_exit`. A hook in one place would miss two of the three.
+`_wipe_if_asked` is therefore called from all three.
+
+**The mark goes up before the wipe and comes down after**, and that order is
+the whole mechanism. `wipe_pending` is set first, cleared only once the
+directory is gone, so a process killed mid-wipe leaves the mark standing
+without anything having to write it on the way out. `--desktop` makes that
+real: the server runs in a daemon thread with no `join`, so closing the
+window can take the process down before any shutdown runs. `launch_browser`
+consults the mark and finishes the job before opening -- and refuses to open
+if it still cannot, because opening with the remnants is the one thing the
+setting exists to prevent. There is deliberately **no startup sweep**: the
+next launch is the one place that knows the browser is not running.
+
+**`wipe_pending` is not in `_profile_columns`, `clear_data_on_close` is.**
+The setting is configuration and a save owns it; the mark is close-owned
+state, like `sticky_port`, written by `set_wipe_pending`, which does not
+bump `row_version`. Put the mark in the save path and an edit made from a
+copy read before the close clears a wipe that is genuinely still owed --
+`test_an_edit_cannot_clear_a_wipe_that_is_still_owed` is that regression,
+and it was mutation-proved.
+
+The wipe **retries** a few times with a short wait, because on Windows a file
+is routinely still locked for a moment after Firefox exits and
+`clear_profile_data` deliberately does not ignore errors. When the retries
+run out the mark stays up and the profile stays closed: privacy first, and
+the failure goes to `data/manager.log`.
+
+**The relaunch checks before it closes.** Closing in order to then discover
+the browser cannot open loses the user's window for nothing, so
+`relaunch_profile` verifies the profile exists, that the lease is not held by
+another instance, and that a build is on disk -- and raises without closing
+if any fails. Not being *able* to check (camoucat moved its modules) is not a
+refusal: the launch reports its own error instead. Anything that fails after
+the close only reaches the log, because by then the browser that asked is
+gone.
+
+The endpoint answers **202 immediately** and does the work in a detached
+task held in a module-level set. Starlette can cancel a handler when the
+client disconnects, and the client here is the browser being killed; the
+event loop holds only a weak reference to a task, so without the set a
+relaunch suspended between the close and the launch could be collected and
+leave the profile closed for good.
+
+The button itself is `_bundled_ext/relaunch/`, built on the proxy toggle's
+pattern, and it is attached **unconditionally** -- the proxy toggle is not --
+and before `with_pinned_addons()` runs, so it is pinned beside it. Its
+`config.json` carries only the profile id: the manager reads the profile
+itself, so no stale copy of a setting can reach the browser. The POST is
+fire-and-forget, since there is no response to wait for.
+
+**Known limitation, recorded rather than solved:** the endpoint is only as
+protected as the rest of the API. `require_api_key` is a no-op unless
+`CPM_API_KEY` is set, so anything that can reach `127.0.0.1:8000` can
+relaunch a profile. That is the proxy toggle's exposure exactly, and setting
+`CPM_API_KEY` covers both.
 
 ## Translations
 

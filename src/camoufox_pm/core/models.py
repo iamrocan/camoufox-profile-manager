@@ -62,6 +62,32 @@ class ProxyType(str, Enum):
     SOCKS5 = "socks5"
 
 
+class PortMode(str, Enum):
+    """How a sticky proxy picks its port on each launch."""
+
+    INCREMENTAL = "incremental"  # Last port + 1, wrapping at the end of the range
+    RANDOM = "random"  # Any port in the range
+
+
+class FingerprintMode(str, Enum):
+    """How a profile decides which machine it presents.
+
+    PINNED is the original behaviour and stays the default: resolve the machine
+    once and replay it, so the profile is the same computer every session. An
+    account watching a profile change hardware between logins is the thing this
+    was built to avoid.
+
+    The two random modes are the opposite trade, for throwaway work: a
+    different real device on every launch, so runs cannot be tied to each other
+    by their hardware. They cost persistence -- nothing recognises the profile
+    across sessions -- which is why they are opt-in and per profile.
+    """
+
+    PINNED = "pinned"  # Same machine every launch (default)
+    RANDOM_OS = "random_os"  # New machine each launch, keeping the profile's OS
+    RANDOM_ALL = "random_all"  # New machine each launch, OS included
+
+
 class WebRTCMode(str, Enum):
     """WebRTC IP spoofing mode."""
 
@@ -75,10 +101,47 @@ class ProxyConfig(BaseModel):
     """Proxy configuration."""
 
     type: ProxyType
-    server: str
+    host: str = ""
+    port: int = 0
+    sticky: bool = False
+    port_mode: PortMode = PortMode.INCREMENTAL
     username: str | None = None
     password: str | None = None
     country: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _split_legacy_server(cls, data: Any) -> Any:
+        """Accept the old single ``server`` string as ``host`` plus ``port``.
+
+        Covers old database rows, API callers still sending ``server`` and the
+        Excel import. ``server`` is always removed from the input; explicit
+        ``host``/``port`` win over it. The last colon splits, so ``[::1]:8080``
+        keeps its host intact; a tail that is not all digits leaves port at 0.
+        """
+        if not isinstance(data, dict) or "server" not in data:
+            return data
+        data = dict(data)
+        server = data.pop("server")
+        if "host" in data or not isinstance(server, str):
+            return data
+        head, sep, tail = server.rpartition(":")
+        if sep and tail.isdigit():
+            data["host"], data["port"] = head, int(tail)
+        else:
+            data["host"] = server
+            data.setdefault("port", 0)
+        return data
+
+    @property
+    def server(self) -> str:
+        """``host:port``, or just the host when no port is set."""
+        return f"{self.host}:{self.port}" if self.port else self.host
+
+    @property
+    def port_range(self) -> tuple[int, int]:
+        """The sticky range: ``port`` to ``port + 9999``, capped at the last TCP port."""
+        return (self.port, min(self.port + 9999, 65535))
 
     def to_camoufox_format(self) -> dict[str, str]:
         """Convert to the proxy dict Camoufox/Playwright expects."""
@@ -88,6 +151,26 @@ class ProxyConfig(BaseModel):
         if self.password:
             config["password"] = self.password
         return config
+
+
+def next_sticky_port(proxy: ProxyConfig | None, last_port: int | None) -> int | None:
+    """The sticky port a launch should use, or ``None`` to keep the configured one.
+
+    ``None`` means no proxy, a rotating proxy, or a proxy with no port (an old
+    profile saved as a bare host has no range to draw from). Incremental takes
+    ``last_port + 1``, wrapping at the end of the range; a ``last_port`` outside
+    the range, or none yet, starts at the range start. Random draws anywhere in
+    the range. ``port_mode`` is compared with ``==`` because storage hands back
+    a plain string, not the enum member.
+    """
+    if proxy is None or not proxy.sticky or not 0 < proxy.port <= 65535:
+        return None
+    start, end = proxy.port_range
+    if proxy.port_mode == PortMode.RANDOM:
+        return start + secrets.randbelow(end - start + 1)
+    if last_port is None or not start <= last_port < end:
+        return start
+    return last_port + 1
 
 
 class BrowserSettings(BaseModel):
@@ -285,6 +368,13 @@ class Profile(BaseModel):
     # way to unload one from a running browser.
     ublock_disabled: bool = False
 
+    # Wipe this profile's browser data every time it closes, by any route: the
+    # manager's close button, the window's X, a crash, and the mass close the
+    # manager's own shutdown does. Off by default, and off for every profile
+    # that existed before the column: a profile keeps its logins unless asked.
+    # Configuration, so a save owns it — unlike wipe_pending below.
+    clear_data_on_close: bool = False
+
     # Opens every site dark: the `prefers-color-scheme: dark` preference for
     # the sites that have their own dark theme, and the Dark Reader extension
     # recolouring the ones that do not. See core/dark_reader.py.
@@ -311,12 +401,37 @@ class Profile(BaseModel):
     # The machine this profile pretends to be, resolved once on first launch and
     # replayed from then on so the profile does not look like new hardware every
     # session. See core/fingerprint_store.py for what is frozen and what is not.
+    #
+    # Ignored while fingerprint_mode is random: the pin is kept rather than
+    # cleared, so turning randomisation off returns the profile to the machine
+    # it had instead of drawing a new one.
     fingerprint: dict[str, Any] | None = None
+
+    # Whether that pin is used at all. See FingerprintMode.
+    fingerprint_mode: FingerprintMode = FingerprintMode.PINNED
 
     # The last time this profile's proxy was checked, so the list can show it
     # without checking again. Cleared when the proxy changes: an answer from the
     # old proxy says nothing about the new one.
     proxy_check: ProxyCheckRecord | None = None
+
+    # The port the last sticky launch drew. Profile state, not proxy
+    # configuration: the form rebuilds proxy_config from the fields it knows and
+    # the API replaces it whole, so a counter inside it would reset on every
+    # edit. Written only by set_launch_pin().
+    sticky_port: int | None = None
+
+    # A wipe that was started and has not been seen to finish. Set *before*
+    # clearing and cleared only once the directory is gone, so a manager killed
+    # mid-wipe leaves the mark standing without anything having to write it on
+    # the way out -- which matters because in --desktop mode the server runs in
+    # a daemon thread and closing the window can kill the process before its
+    # shutdown runs. launch_browser() finishes the job before it opens.
+    #
+    # Profile state, not configuration, for the same reason as sticky_port:
+    # written by its own setter, never by save_profile, so an edit made from a
+    # stale copy cannot clear a wipe that is genuinely still owed.
+    wipe_pending: bool = False
 
     # Optimistic-concurrency counter, bumped by every version-checked save. A
     # caller reads a profile, edits it, and writes back against the version it
@@ -324,6 +439,19 @@ class Profile(BaseModel):
     # reverting it. Storage bookkeeping rather than profile data, but the API
     # exposes it so a client editing a form can pass back the version it loaded.
     row_version: int = 0
+
+    def effective_proxy(self) -> ProxyConfig | None:
+        """The proxy as this launch should use it.
+
+        The one place the drawn port is substituted, so the launch options, the
+        local relay and the proxy check cannot disagree about which port is
+        current. A copy: the stored proxy is left exactly as configured.
+        """
+        if self.proxy is None:
+            return None
+        if self.proxy.sticky and self.sticky_port:
+            return self.proxy.model_copy(update={"port": self.sticky_port})
+        return self.proxy
 
     def get_storage_path(self, base_path: str = "data/profiles") -> str:
         """Return (and lazily assign) the on-disk path for this profile's data."""
@@ -393,13 +521,13 @@ class Profile(BaseModel):
             # used by tooling that has no camoufox installed, and a missing
             # addon is not a reason to fail to describe a profile.
             try:
-                from camoufox import DefaultAddons
+                from camoucat import DefaultAddons
 
                 options["exclude_addons"] = [DefaultAddons.UBO]
             except ImportError:  # pragma: no cover - only without camoufox
                 pass
-        if self.proxy and not self.proxy_paused:
-            options["proxy"] = self.proxy.to_camoufox_format()
+        if (proxy := self.effective_proxy()) and not self.proxy_paused:
+            options["proxy"] = proxy.to_camoufox_format()
         elif self.proxy and self.proxy_paused:
             # Omitting `proxy` from the launch options is not enough: Firefox
             # persists network.proxy.* in prefs.js between launches, so a

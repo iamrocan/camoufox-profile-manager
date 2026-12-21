@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Dices,
   Download,
   Ellipsis,
   Eraser,
@@ -450,6 +451,33 @@ export default function ProfilesPage() {
   // nor the policy.
   function isAppControlBlock(err: unknown): boolean {
     return String(err).includes('SMART_APP_CONTROL')
+  }
+
+  // Cicla pinned -> random_os -> random_all -> pinned. Un menu con tres
+  // entradas para tres estados excluyentes ocupa mas y dice lo mismo; el toast
+  // nombra el estado al que acaba de pasar.
+  const FP_MODES = ['pinned', 'random_os', 'random_all'] as const
+
+  async function cycleFingerprintMode(profile: Profile) {
+    const actual = profile.fingerprint_mode ?? 'pinned'
+    const siguiente = FP_MODES[(FP_MODES.indexOf(actual) + 1) % FP_MODES.length]
+    try {
+      const updated = await profilesAPI.setFingerprintMode(profile.id, siguiente)
+      const etiqueta =
+        updated.fingerprint_mode === 'random_all'
+          ? t('fingerprintMode.randomAll')
+          : updated.fingerprint_mode === 'random_os'
+            ? t('fingerprintMode.randomOs')
+            : t('fingerprintMode.pinned')
+      toast(
+        'ok',
+        `${t('fingerprintMode.changed')}: ${etiqueta}`,
+        t('fingerprintMode.changedBody', { name: profile.name }),
+      )
+      loadProfiles()
+    } catch (err) {
+      toast('error', t('fingerprintMode.failed'), String(err))
+    }
   }
 
   async function toggleDarkMode(profile: Profile) {
@@ -1005,6 +1033,20 @@ export default function ProfilesPage() {
                               }}
                             />
                             <MenuItem
+                              icon={<Dices size={13} />}
+                              label={`${t('action.fingerprintMode')} ${
+                                (profile.fingerprint_mode ?? 'pinned') === 'random_all'
+                                  ? t('fingerprintMode.randomAll')
+                                  : (profile.fingerprint_mode ?? 'pinned') === 'random_os'
+                                    ? t('fingerprintMode.randomOs')
+                                    : t('fingerprintMode.pinned')
+                              }`}
+                              onClick={() => {
+                                cycleFingerprintMode(profile)
+                                closeMenu(profile.id)
+                              }}
+                            />
+                            <MenuItem
                               icon={
                                 profile.force_dark_mode ? (
                                   <Sun size={13} />
@@ -1169,7 +1211,7 @@ export default function ProfilesPage() {
  */
 function ProxyCell({ profile, checking }: { profile: Profile; checking: boolean }) {
   const t = useT()
-  const configured = formatProxyString(profile.proxy_config) || '—'
+  const configured = formatProxyString(profile.proxy_config, profile.sticky_port ?? null) || '—'
   const check = profile.proxy_check
   const paused = Boolean(profile.proxy_config && profile.proxy_paused)
 

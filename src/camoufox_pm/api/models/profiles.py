@@ -6,8 +6,19 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from camoufox_pm.core.models import Profile, ProfileStatus, ProxyCheckRecord
+from camoufox_pm.core.models import (
+    FingerprintMode,
+    Profile,
+    ProfileStatus,
+    ProxyCheckRecord,
+)
 from camoufox_pm.core.proxy_check import Level, ProxyCheckResult
+
+
+class FingerprintModeRequest(BaseModel):
+    """Body for PUT /profiles/{id}/fingerprint-mode."""
+
+    mode: FingerprintMode
 
 
 class ProfileCreateRequest(BaseModel):
@@ -20,7 +31,25 @@ class ProfileCreateRequest(BaseModel):
     )
     proxy_config: dict[str, Any] | None = Field(None, description="Proxy configuration")
     notes: str | None = Field(None, max_length=1000, description="Notes")
+    clear_data_on_close: bool | None = Field(
+        None,
+        description=(
+            "Wipe this profile's browser data every time it closes, by any route. "
+            "Includes logged-in sessions. Omitted, the profile keeps what it had."
+        ),
+    )
     generate_fingerprint: bool = Field(True, description="Generate a fingerprint")
+    fingerprint_mode: FingerprintMode = Field(
+        FingerprintMode.PINNED,
+        description=(
+            "How this profile picks the machine it presents. 'pinned' (the default) "
+            "resolves one device and replays it every launch. 'random_os' draws a "
+            "different captured real device on each launch, keeping the profile's "
+            "OS; 'random_all' lets the OS vary too. The random modes leave the "
+            "stored pin alone, so switching back returns the profile to the "
+            "machine it had."
+        ),
+    )
     fingerprint_preset: str | None = Field(
         None,
         description=(
@@ -41,7 +70,8 @@ class ProfileCreateRequest(BaseModel):
                 },
                 "proxy_config": {
                     "type": "http",
-                    "server": "proxy.example.com:8080",
+                    "host": "proxy.example.com",
+                    "port": 8080,
                     "username": "user",
                     "password": "pass",
                 },
@@ -61,6 +91,13 @@ class ProfileUpdateRequest(BaseModel):
     browser_settings: dict[str, Any] | None = Field(None)
     proxy_config: dict[str, Any] | None = Field(None)
     notes: str | None = Field(None, max_length=1000)
+    clear_data_on_close: bool | None = Field(
+        None,
+        description=(
+            "Wipe this profile's browser data every time it closes, by any route. "
+            "Includes logged-in sessions. Omitted, the profile keeps what it had."
+        ),
+    )
     row_version: int | None = Field(
         None,
         description=(
@@ -149,12 +186,47 @@ class ProfileResponse(BaseModel):
             "even if proxy_config is set. Toggled from POST /profiles/{id}/proxy/toggle."
         ),
     )
+    sticky_port: int | None = Field(
+        None,
+        description=(
+            "The port the last launch drew for a sticky proxy, or null if it has "
+            "never drawn one. Written by the launch; it cannot be set through the API."
+        ),
+    )
+    clear_data_on_close: bool = Field(
+        False,
+        description=(
+            "When true this profile's browser data is wiped every time it closes, "
+            "by any route: the manager's close button, the window's X, a crash, and "
+            "the manager's own shutdown. Includes logged-in sessions. Off by default."
+        ),
+    )
+    wipe_pending: bool = Field(
+        False,
+        description=(
+            "True when a wipe was started and has not been seen to finish -- a "
+            "manager killed mid-wipe, or files still locked. The next launch "
+            "finishes it before opening. Written by the close and the launch; it "
+            "cannot be set through the API."
+        ),
+    )
     ublock_disabled: bool = Field(
         False,
         description=(
             "When true the next launch excludes the uBlock Origin addon that "
             "Camoufox loads by default. Applies to future launches only. "
             "Toggled from POST /profiles/{id}/ublock/toggle."
+        ),
+    )
+    fingerprint_mode: FingerprintMode = Field(
+        FingerprintMode.PINNED,
+        description=(
+            "How this profile picks the machine it presents. 'pinned' (the default) "
+            "resolves one device and replays it every launch. 'random_os' draws a "
+            "different captured real device on each launch, keeping the profile's "
+            "OS; 'random_all' lets the OS vary too. The random modes leave the "
+            "stored pin alone, so switching back returns the profile to the "
+            "machine it had."
         ),
     )
     force_dark_mode: bool = Field(
@@ -220,8 +292,12 @@ class ProfileResponse(BaseModel):
             ),
             proxy_config=profile.proxy.model_dump() if profile.proxy else None,
             proxy_paused=profile.proxy_paused,
+            sticky_port=profile.sticky_port,
+            clear_data_on_close=profile.clear_data_on_close,
+            wipe_pending=profile.wipe_pending,
             ublock_disabled=profile.ublock_disabled,
             force_dark_mode=profile.force_dark_mode,
+            fingerprint_mode=profile.fingerprint_mode,
             startup_url=profile.startup_url,
             storage_path=profile.storage_path,
             notes=profile.notes,
@@ -373,7 +449,7 @@ class ProxyCheckRequest(BaseModel):
     model_config = ConfigDict(
         json_schema_extra={
             "example": {
-                "proxy_config": {"type": "http", "server": "proxy.example.com:8080"},
+                "proxy_config": {"type": "http", "host": "proxy.example.com", "port": 8080},
                 "browser_settings": {"timezone": "Europe/Berlin"},
             }
         }

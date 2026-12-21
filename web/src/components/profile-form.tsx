@@ -36,9 +36,13 @@ interface FormState {
   latitude: string
   longitude: string
   proxyType: string
-  proxyServer: string
+  proxyHost: string
+  proxyPort: string
+  proxySticky: boolean
+  proxyPortMode: 'incremental' | 'random'
   proxyUsername: string
   proxyPassword: string
+  clearDataOnClose: boolean
 }
 
 const EMPTY: FormState = {
@@ -58,9 +62,25 @@ const EMPTY: FormState = {
   latitude: '',
   longitude: '',
   proxyType: 'http',
-  proxyServer: '',
+  proxyHost: '',
+  proxyPort: '',
+  proxySticky: false,
+  proxyPortMode: 'incremental',
   proxyUsername: '',
   proxyPassword: '',
+  clearDataOnClose: false,
+}
+
+function isValidPort(port: string): boolean {
+  const n = Number(port)
+  return port.trim() !== '' && Number.isInteger(n) && n >= 1 && n <= 65535
+}
+
+/** The span a sticky proxy draws from, as the server computes it: 10000 ports, capped. */
+function portRange(port: string): string {
+  if (!isValidPort(port)) return '—'
+  const start = Number(port)
+  return `${start} – ${Math.min(start + 9999, 65535)}`
 }
 
 function fromProfile(profile: Profile): FormState {
@@ -74,6 +94,7 @@ function fromProfile(profile: Profile): FormState {
     group: profile.group ?? '',
     status: profile.status,
     notes: profile.notes ?? '',
+    clearDataOnClose: profile.clear_data_on_close ?? false,
     os: bs.os ?? 'windows',
     timezone: bs.timezone ?? '',
     languages: (bs.languages ?? []).join(', '),
@@ -86,7 +107,10 @@ function fromProfile(profile: Profile): FormState {
     latitude: lat != null ? String(lat) : '',
     longitude: lon != null ? String(lon) : '',
     proxyType: proxy.type ?? 'http',
-    proxyServer: proxy.server ?? '',
+    proxyHost: proxy.host ?? '',
+    proxyPort: proxy.port ? String(proxy.port) : '',
+    proxySticky: proxy.sticky ?? false,
+    proxyPortMode: proxy.port_mode ?? 'incremental',
     proxyUsername: proxy.username ?? '',
     proxyPassword: proxy.password ?? '',
   }
@@ -159,6 +183,7 @@ export function ProfileForm({ open, profile, groups, onClose, onSaved }: Props) 
   const [clearingGeography, setClearingGeography] = useState(false)
   const [presets, setPresets] = useState<DevicePreset[]>([])
   const [presetId, setPresetId] = useState('')
+  const [fpMode, setFpMode] = useState('pinned')
   // The version this form was filled from. Sent with the save so that an edit
   // somebody else made in the meantime is refused instead of being overwritten,
   // and moved on after a refused save so a deliberate second Save can proceed.
@@ -238,10 +263,13 @@ export function ProfileForm({ open, profile, groups, onClose, onSaved }: Props) 
   }
 
   function buildProxy() {
-    if (!form.proxyServer.trim()) return null
+    if (!form.proxyHost.trim()) return null
     return {
       type: form.proxyType,
-      server: form.proxyServer.trim(),
+      host: form.proxyHost.trim(),
+      port: Number(form.proxyPort) || 0,
+      sticky: form.proxySticky,
+      port_mode: form.proxyPortMode,
       username: form.proxyUsername.trim() || undefined,
       password: form.proxyPassword.trim() || undefined,
     }
@@ -269,6 +297,8 @@ export function ProfileForm({ open, profile, groups, onClose, onSaved }: Props) 
     }
   }
 
+  const portInvalid = Boolean(form.proxyHost.trim()) && !isValidPort(form.proxyPort)
+
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault()
     if (!form.name.trim()) {
@@ -280,12 +310,18 @@ export function ProfileForm({ open, profile, groups, onClose, onSaved }: Props) 
       return
     }
 
+    if (form.proxyHost.trim() && !isValidPort(form.proxyPort)) {
+      toast('error', t('form.proxyPortInvalid'))
+      return
+    }
+
     setSaving(true)
     try {
       const payload: Record<string, unknown> = {
         name: form.name.trim(),
         group: form.group || null,
         notes: form.notes.trim() || null,
+        clear_data_on_close: form.clearDataOnClose,
         browser_settings: buildBrowserSettings(),
         proxy_config: buildProxy(),
       }
@@ -299,6 +335,7 @@ export function ProfileForm({ open, profile, groups, onClose, onSaved }: Props) 
         // The backend generates a consistent fingerprint, then applies these.
         payload.generate_fingerprint = true
         if (presetId) payload.fingerprint_preset = presetId
+        payload.fingerprint_mode = fpMode
         await profilesAPI.createProfile(payload)
         toast(
           'ok',
@@ -566,6 +603,21 @@ export function ProfileForm({ open, profile, groups, onClose, onSaved }: Props) 
               onChange={(e) => set('notes', e.target.value)}
             />
           </div>
+
+          <div className="col-span-2">
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={form.clearDataOnClose}
+                onChange={(e) => set('clearDataOnClose', e.target.checked)}
+              />
+              {t('form.clearDataOnClose')}
+            </label>
+            <p className="text-ink-faint">{t('form.clearDataOnCloseHint')}</p>
+            {form.clearDataOnClose && (
+              <p className="text-warn">{t('form.clearDataOnCloseWarning')}</p>
+            )}
+          </div>
         </Section>
 
         <Section title={t('form.proxy')} hint={t('form.proxyHint')}>
@@ -587,17 +639,73 @@ export function ProfileForm({ open, profile, groups, onClose, onSaved }: Props) 
           </div>
 
           <div>
-            <label className="field-label" htmlFor="pf-proxy-server">
-              {t('form.proxyServer')}
+            <label className="field-label" htmlFor="pf-proxy-host">
+              {t('form.proxyHost')}
             </label>
             <input
-              id="pf-proxy-server"
+              id="pf-proxy-host"
               className="field font-mono"
-              value={form.proxyServer}
-              onChange={(e) => set('proxyServer', e.target.value)}
-              placeholder={t('form.proxyServerPlaceholder')}
+              value={form.proxyHost}
+              onChange={(e) => set('proxyHost', e.target.value)}
+              placeholder="gw.example.com"
             />
           </div>
+
+          <div>
+            <label className="field-label" htmlFor="pf-proxy-port">
+              {t('form.proxyPort')}
+            </label>
+            <input
+              id="pf-proxy-port"
+              type="number"
+              min={1}
+              max={65535}
+              className="field font-mono"
+              value={form.proxyPort}
+              onChange={(e) => set('proxyPort', e.target.value)}
+              placeholder="8080"
+              aria-invalid={portInvalid}
+            />
+            {portInvalid && <p className="text-danger">{t('form.proxyPortInvalid')}</p>}
+          </div>
+
+          <div className="col-span-2">
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={form.proxySticky}
+                onChange={(e) => set('proxySticky', e.target.checked)}
+              />
+              {t('form.proxySticky')}
+            </label>
+            <p className="text-ink-faint">{t('form.proxyStickyHint')}</p>
+          </div>
+
+          {form.proxySticky && (
+            <>
+              <div>
+                <label className="field-label" htmlFor="pf-proxy-port-mode">
+                  {t('form.proxyPortMode')}
+                </label>
+                <select
+                  id="pf-proxy-port-mode"
+                  className="field"
+                  value={form.proxyPortMode}
+                  onChange={(e) =>
+                    set('proxyPortMode', e.target.value as 'incremental' | 'random')
+                  }
+                >
+                  <option value="incremental">{t('form.proxyPortModeIncremental')}</option>
+                  <option value="random">{t('form.proxyPortModeRandom')}</option>
+                </select>
+              </div>
+
+              <div>
+                <span className="field-label">{t('form.proxyPortRange')}</span>
+                <p className="font-mono text-ink">{portRange(form.proxyPort)}</p>
+              </div>
+            </>
+          )}
 
           <div>
             <label className="field-label" htmlFor="pf-proxy-user">
@@ -638,7 +746,7 @@ export function ProfileForm({ open, profile, groups, onClose, onSaved }: Props) 
               type="button"
               className="btn"
               onClick={handleCheckProxy}
-              disabled={checkingProxy}
+              disabled={checkingProxy || portInvalid}
             >
               {checkingProxy ? (
                 <LoaderCircle size={13} className="animate-spin" />
@@ -692,6 +800,21 @@ export function ProfileForm({ open, profile, groups, onClose, onSaved }: Props) 
                 })}
               </p>
             )}
+
+            <label className="field-label mt-3" htmlFor="pf-fpmode">
+              {t('fingerprintMode.label')}
+            </label>
+            <select
+              id="pf-fpmode"
+              className="field"
+              value={fpMode}
+              onChange={(event) => setFpMode(event.target.value)}
+            >
+              <option value="pinned">{t('fingerprintMode.pinned')}</option>
+              <option value="random_os">{t('fingerprintMode.randomOs')}</option>
+              <option value="random_all">{t('fingerprintMode.randomAll')}</option>
+            </select>
+            <p className="mt-1.5 text-ink-faint">{t('fingerprintMode.hint')}</p>
           </fieldset>
         )}
 
