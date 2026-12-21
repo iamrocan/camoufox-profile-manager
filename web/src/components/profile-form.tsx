@@ -36,7 +36,10 @@ interface FormState {
   latitude: string
   longitude: string
   proxyType: string
-  proxyServer: string
+  proxyHost: string
+  proxyPort: string
+  proxySticky: boolean
+  proxyPortMode: 'incremental' | 'random'
   proxyUsername: string
   proxyPassword: string
 }
@@ -58,9 +61,19 @@ const EMPTY: FormState = {
   latitude: '',
   longitude: '',
   proxyType: 'http',
-  proxyServer: '',
+  proxyHost: '',
+  proxyPort: '',
+  proxySticky: false,
+  proxyPortMode: 'incremental',
   proxyUsername: '',
   proxyPassword: '',
+}
+
+/** The span a sticky proxy draws from, as the server computes it: 10000 ports, capped. */
+function portRange(port: string): string {
+  const start = Number(port)
+  if (!start) return '—'
+  return `${start} – ${Math.min(start + 9999, 65535)}`
 }
 
 function fromProfile(profile: Profile): FormState {
@@ -86,7 +99,10 @@ function fromProfile(profile: Profile): FormState {
     latitude: lat != null ? String(lat) : '',
     longitude: lon != null ? String(lon) : '',
     proxyType: proxy.type ?? 'http',
-    proxyServer: proxy.server ?? '',
+    proxyHost: proxy.host ?? '',
+    proxyPort: proxy.port ? String(proxy.port) : '',
+    proxySticky: proxy.sticky ?? false,
+    proxyPortMode: proxy.port_mode ?? 'incremental',
     proxyUsername: proxy.username ?? '',
     proxyPassword: proxy.password ?? '',
   }
@@ -239,10 +255,13 @@ export function ProfileForm({ open, profile, groups, onClose, onSaved }: Props) 
   }
 
   function buildProxy() {
-    if (!form.proxyServer.trim()) return null
+    if (!form.proxyHost.trim()) return null
     return {
       type: form.proxyType,
-      server: form.proxyServer.trim(),
+      host: form.proxyHost.trim(),
+      port: Number(form.proxyPort) || 0,
+      sticky: form.proxySticky,
+      port_mode: form.proxyPortMode,
       username: form.proxyUsername.trim() || undefined,
       password: form.proxyPassword.trim() || undefined,
     }
@@ -589,17 +608,71 @@ export function ProfileForm({ open, profile, groups, onClose, onSaved }: Props) 
           </div>
 
           <div>
-            <label className="field-label" htmlFor="pf-proxy-server">
-              {t('form.proxyServer')}
+            <label className="field-label" htmlFor="pf-proxy-host">
+              {t('form.proxyHost')}
             </label>
             <input
-              id="pf-proxy-server"
+              id="pf-proxy-host"
               className="field font-mono"
-              value={form.proxyServer}
-              onChange={(e) => set('proxyServer', e.target.value)}
-              placeholder={t('form.proxyServerPlaceholder')}
+              value={form.proxyHost}
+              onChange={(e) => set('proxyHost', e.target.value)}
+              placeholder="gw.example.com"
             />
           </div>
+
+          <div>
+            <label className="field-label" htmlFor="pf-proxy-port">
+              {t('form.proxyPort')}
+            </label>
+            <input
+              id="pf-proxy-port"
+              type="number"
+              min={1}
+              max={65535}
+              className="field font-mono"
+              value={form.proxyPort}
+              onChange={(e) => set('proxyPort', e.target.value)}
+              placeholder="8080"
+            />
+          </div>
+
+          <div className="col-span-2">
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={form.proxySticky}
+                onChange={(e) => set('proxySticky', e.target.checked)}
+              />
+              {t('form.proxySticky')}
+            </label>
+            <p className="text-ink-faint">{t('form.proxyStickyHint')}</p>
+          </div>
+
+          {form.proxySticky && (
+            <>
+              <div>
+                <label className="field-label" htmlFor="pf-proxy-port-mode">
+                  {t('form.proxyPortMode')}
+                </label>
+                <select
+                  id="pf-proxy-port-mode"
+                  className="field"
+                  value={form.proxyPortMode}
+                  onChange={(e) =>
+                    set('proxyPortMode', e.target.value as 'incremental' | 'random')
+                  }
+                >
+                  <option value="incremental">{t('form.proxyPortModeIncremental')}</option>
+                  <option value="random">{t('form.proxyPortModeRandom')}</option>
+                </select>
+              </div>
+
+              <div>
+                <span className="field-label">{t('form.proxyPortRange')}</span>
+                <p className="field font-mono">{portRange(form.proxyPort)}</p>
+              </div>
+            </>
+          )}
 
           <div>
             <label className="field-label" htmlFor="pf-proxy-user">
