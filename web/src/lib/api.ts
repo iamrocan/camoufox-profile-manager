@@ -84,6 +84,10 @@ export interface Profile {
   proxy_paused?: boolean
   /** The port the last launch drew for a sticky proxy. Launch-owned: read-only here. */
   sticky_port?: number | null
+  /** Wipe this profile's browser data on every close, by any route. */
+  clear_data_on_close?: boolean
+  /** A wipe started and not seen to finish. Close-owned: read-only here. */
+  wipe_pending?: boolean
   ublock_disabled?: boolean
   force_dark_mode?: boolean
   fingerprint_mode?: 'pinned' | 'random_os' | 'random_all'

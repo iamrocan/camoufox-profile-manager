@@ -475,6 +475,79 @@ they are next edited. An existing database upgrades in place: each legacy
 `host:port` string splits on load and every profile defaults to rotating, which
 was checked against a real database's three proxied profiles.
 
+## Auto-wipe on close, and the relaunch button
+
+A profile can clear its browser data every time it closes, and carries a
+button in its own toolbar that closes and reopens it in one click. The two
+are one feature: the relaunch goes through `close_browser` and then
+`launch_browser`, so it obeys whatever the profile is configured to change --
+the next sticky port, the machine for its `fingerprint_mode`, and the wipe.
+
+**There are three close paths, not one**, and that was measured rather than
+assumed. `close_browser` (the manager's button) calls `close_and_release`.
+An external close -- the window's X, a crash, the watchdog -- goes through
+`_handle_exit`, which is the only one that fires `session.on_exit` and so
+`_on_browser_exit`. And `close_all_browsers`, which the manager's own
+shutdown and `/system/restart` both use, calls `close_and_release` per
+session and fires neither hook. `BrowserSessions.close()` pops the session
+before terminating it, so a later `_handle_exit` returns early and never
+reaches `on_exit`. A hook in one place would miss two of the three.
+`_wipe_if_asked` is therefore called from all three.
+
+**The mark goes up before the wipe and comes down after**, and that order is
+the whole mechanism. `wipe_pending` is set first, cleared only once the
+directory is gone, so a process killed mid-wipe leaves the mark standing
+without anything having to write it on the way out. `--desktop` makes that
+real: the server runs in a daemon thread with no `join`, so closing the
+window can take the process down before any shutdown runs. `launch_browser`
+consults the mark and finishes the job before opening -- and refuses to open
+if it still cannot, because opening with the remnants is the one thing the
+setting exists to prevent. There is deliberately **no startup sweep**: the
+next launch is the one place that knows the browser is not running.
+
+**`wipe_pending` is not in `_profile_columns`, `clear_data_on_close` is.**
+The setting is configuration and a save owns it; the mark is close-owned
+state, like `sticky_port`, written by `set_wipe_pending`, which does not
+bump `row_version`. Put the mark in the save path and an edit made from a
+copy read before the close clears a wipe that is genuinely still owed --
+`test_an_edit_cannot_clear_a_wipe_that_is_still_owed` is that regression,
+and it was mutation-proved.
+
+The wipe **retries** a few times with a short wait, because on Windows a file
+is routinely still locked for a moment after Firefox exits and
+`clear_profile_data` deliberately does not ignore errors. When the retries
+run out the mark stays up and the profile stays closed: privacy first, and
+the failure goes to `data/manager.log`.
+
+**The relaunch checks before it closes.** Closing in order to then discover
+the browser cannot open loses the user's window for nothing, so
+`relaunch_profile` verifies the profile exists, that the lease is not held by
+another instance, and that a build is on disk -- and raises without closing
+if any fails. Not being *able* to check (camoucat moved its modules) is not a
+refusal: the launch reports its own error instead. Anything that fails after
+the close only reaches the log, because by then the browser that asked is
+gone.
+
+The endpoint answers **202 immediately** and does the work in a detached
+task held in a module-level set. Starlette can cancel a handler when the
+client disconnects, and the client here is the browser being killed; the
+event loop holds only a weak reference to a task, so without the set a
+relaunch suspended between the close and the launch could be collected and
+leave the profile closed for good.
+
+The button itself is `_bundled_ext/relaunch/`, built on the proxy toggle's
+pattern, and it is attached **unconditionally** -- the proxy toggle is not --
+and before `with_pinned_addons()` runs, so it is pinned beside it. Its
+`config.json` carries only the profile id: the manager reads the profile
+itself, so no stale copy of a setting can reach the browser. The POST is
+fire-and-forget, since there is no response to wait for.
+
+**Known limitation, recorded rather than solved:** the endpoint is only as
+protected as the rest of the API. `require_api_key` is a no-op unless
+`CPM_API_KEY` is set, so anything that can reach `127.0.0.1:8000` can
+relaunch a profile. That is the proxy toggle's exposure exactly, and setting
+`CPM_API_KEY` covers both.
+
 ## Translations
 
 `web/src/lib/i18n.tsx` holds both languages. `en` is the source of truth and

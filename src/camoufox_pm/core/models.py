@@ -368,6 +368,13 @@ class Profile(BaseModel):
     # way to unload one from a running browser.
     ublock_disabled: bool = False
 
+    # Wipe this profile's browser data every time it closes, by any route: the
+    # manager's close button, the window's X, a crash, and the mass close the
+    # manager's own shutdown does. Off by default, and off for every profile
+    # that existed before the column: a profile keeps its logins unless asked.
+    # Configuration, so a save owns it — unlike wipe_pending below.
+    clear_data_on_close: bool = False
+
     # Opens every site dark: the `prefers-color-scheme: dark` preference for
     # the sites that have their own dark theme, and the Dark Reader extension
     # recolouring the ones that do not. See core/dark_reader.py.
@@ -413,6 +420,18 @@ class Profile(BaseModel):
     # the API replaces it whole, so a counter inside it would reset on every
     # edit. Written only by set_launch_pin().
     sticky_port: int | None = None
+
+    # A wipe that was started and has not been seen to finish. Set *before*
+    # clearing and cleared only once the directory is gone, so a manager killed
+    # mid-wipe leaves the mark standing without anything having to write it on
+    # the way out -- which matters because in --desktop mode the server runs in
+    # a daemon thread and closing the window can kill the process before its
+    # shutdown runs. launch_browser() finishes the job before it opens.
+    #
+    # Profile state, not configuration, for the same reason as sticky_port:
+    # written by its own setter, never by save_profile, so an edit made from a
+    # stale copy cannot clear a wipe that is genuinely still owed.
+    wipe_pending: bool = False
 
     # Optimistic-concurrency counter, bumped by every version-checked save. A
     # caller reads a profile, edits it, and writes back against the version it

@@ -97,6 +97,13 @@ class DatabaseManager:
                 # The port a sticky proxy's last launch drew. Launch-owned, like
                 # the pinned fingerprint: NULL until a sticky launch draws one.
                 ("sticky_port", "INTEGER"),
+                # Wipe the browser data on every close. Configuration, so a
+                # save owns it; 0 leaves every existing profile as it was.
+                ("clear_data_on_close", "INTEGER NOT NULL DEFAULT 0"),
+                # A wipe started and not seen through. Close-owned and
+                # launch-cleared, like sticky_port: deliberately absent from
+                # _profile_columns so an edit cannot clear a wipe still owed.
+                ("wipe_pending", "INTEGER NOT NULL DEFAULT 0"),
                 # Lease columns (see core/leases.py). NULL means free, which is
                 # what an existing row gets when the column is added — every
                 # profile in an upgraded database starts unleased.
@@ -158,6 +165,8 @@ class DatabaseManager:
                 fingerprint TEXT,
                 proxy_check TEXT,
                 sticky_port INTEGER,
+                clear_data_on_close INTEGER NOT NULL DEFAULT 0,
+                wipe_pending INTEGER NOT NULL DEFAULT 0,
                 locked_by TEXT,
                 lock_expires TIMESTAMP,
                 row_version BIGINT NOT NULL DEFAULT 0
@@ -290,6 +299,7 @@ class DatabaseManager:
             # use_enum_values, and str(FingerprintMode.X) is the member name.
             getattr(profile.fingerprint_mode, "value", profile.fingerprint_mode),
             profile.startup_url,
+            1 if profile.clear_data_on_close else 0,
         )
 
     def _upsert_profile(self, profile: Profile) -> None:
@@ -307,8 +317,8 @@ class DatabaseManager:
                 id, name, group_id, status, browser_settings, proxy_config,
                 extensions, storage_path, notes, created_at, updated_at, last_used,
                 fingerprint, proxy_check, proxy_paused, ublock_disabled,
-                force_dark_mode, fingerprint_mode, startup_url
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                force_dark_mode, fingerprint_mode, startup_url, clear_data_on_close
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name,
                 group_id = excluded.group_id,
@@ -327,7 +337,8 @@ class DatabaseManager:
                 ublock_disabled = excluded.ublock_disabled,
                 force_dark_mode = excluded.force_dark_mode,
                 fingerprint_mode = excluded.fingerprint_mode,
-                startup_url = excluded.startup_url
+                startup_url = excluded.startup_url,
+                clear_data_on_close = excluded.clear_data_on_close
         """,
             self._profile_columns(profile),
         )
@@ -367,6 +378,7 @@ class DatabaseManager:
                 created_at = ?, updated_at = ?, last_used = ?, fingerprint = ?,
                 proxy_check = ?, proxy_paused = ?, ublock_disabled = ?,
                 force_dark_mode = ?, fingerprint_mode = ?, startup_url = ?,
+                clear_data_on_close = ?,
                 row_version = row_version + 1
             WHERE id = ? AND row_version = ?
             """,
@@ -405,6 +417,24 @@ class DatabaseManager:
         self._connection.execute(
             "UPDATE profiles SET proxy_check = ? WHERE id = ?",
             (record.model_dump_json() if record else None, profile_id),
+        )
+        self._connection.commit()
+
+    async def set_wipe_pending(self, profile_id: str, pending: bool) -> None:
+        """Mark, or clear, a wipe that is owed on this profile.
+
+        Written on its own for the same reason as ``set_launch_pin``: a close
+        and a launch own this column, an edit does not. Keeping it out of
+        ``save_profile`` means an edit made from a stale copy cannot clear a
+        wipe that is genuinely still owed, which would hand the next session
+        the previous one's cookies.
+
+        The row's version is left alone: finishing a wipe is not an edit of the
+        profile, so it must not make a concurrent editor's save go stale.
+        """
+        self._connection.execute(
+            "UPDATE profiles SET wipe_pending = ? WHERE id = ?",
+            (1 if pending else 0, profile_id),
         )
         self._connection.commit()
 
@@ -1035,6 +1065,12 @@ class DatabaseManager:
             fingerprint=fingerprint,
             proxy_check=stored_check,
             sticky_port=row["sticky_port"] if "sticky_port" in keys else None,
+            clear_data_on_close=bool(row["clear_data_on_close"])
+            if "clear_data_on_close" in keys and row["clear_data_on_close"] is not None
+            else False,
+            wipe_pending=bool(row["wipe_pending"])
+            if "wipe_pending" in keys and row["wipe_pending"] is not None
+            else False,
             row_version=row["row_version"],
         )
 
@@ -1069,6 +1105,9 @@ class StorageManager:
 
     async def set_proxy_check(self, profile_id: str, record: ProxyCheckRecord | None) -> None:
         await self.db.set_proxy_check(profile_id, record)
+
+    async def set_wipe_pending(self, profile_id: str, pending: bool) -> None:
+        await self.db.set_wipe_pending(profile_id, pending)
 
     async def set_launch_pin(
         self,

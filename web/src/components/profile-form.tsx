@@ -42,6 +42,7 @@ interface FormState {
   proxyPortMode: 'incremental' | 'random'
   proxyUsername: string
   proxyPassword: string
+  clearDataOnClose: boolean
 }
 
 const EMPTY: FormState = {
@@ -67,6 +68,7 @@ const EMPTY: FormState = {
   proxyPortMode: 'incremental',
   proxyUsername: '',
   proxyPassword: '',
+  clearDataOnClose: false,
 }
 
 function isValidPort(port: string): boolean {
@@ -92,6 +94,7 @@ function fromProfile(profile: Profile): FormState {
     group: profile.group ?? '',
     status: profile.status,
     notes: profile.notes ?? '',
+    clearDataOnClose: profile.clear_data_on_close ?? false,
     os: bs.os ?? 'windows',
     timezone: bs.timezone ?? '',
     languages: (bs.languages ?? []).join(', '),
@@ -318,6 +321,7 @@ export function ProfileForm({ open, profile, groups, onClose, onSaved }: Props) 
         name: form.name.trim(),
         group: form.group || null,
         notes: form.notes.trim() || null,
+        clear_data_on_close: form.clearDataOnClose,
         browser_settings: buildBrowserSettings(),
         proxy_config: buildProxy(),
       }
@@ -598,6 +602,21 @@ export function ProfileForm({ open, profile, groups, onClose, onSaved }: Props) 
               value={form.notes}
               onChange={(e) => set('notes', e.target.value)}
             />
+          </div>
+
+          <div className="col-span-2">
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={form.clearDataOnClose}
+                onChange={(e) => set('clearDataOnClose', e.target.checked)}
+              />
+              {t('form.clearDataOnClose')}
+            </label>
+            <p className="text-ink-faint">{t('form.clearDataOnCloseHint')}</p>
+            {form.clearDataOnClose && (
+              <p className="text-warn">{t('form.clearDataOnCloseWarning')}</p>
+            )}
           </div>
         </Section>
 

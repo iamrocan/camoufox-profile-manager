@@ -31,6 +31,13 @@ class ProfileCreateRequest(BaseModel):
     )
     proxy_config: dict[str, Any] | None = Field(None, description="Proxy configuration")
     notes: str | None = Field(None, max_length=1000, description="Notes")
+    clear_data_on_close: bool | None = Field(
+        None,
+        description=(
+            "Wipe this profile's browser data every time it closes, by any route. "
+            "Includes logged-in sessions. Omitted, the profile keeps what it had."
+        ),
+    )
     generate_fingerprint: bool = Field(True, description="Generate a fingerprint")
     fingerprint_mode: FingerprintMode = Field(
         FingerprintMode.PINNED,
@@ -84,6 +91,13 @@ class ProfileUpdateRequest(BaseModel):
     browser_settings: dict[str, Any] | None = Field(None)
     proxy_config: dict[str, Any] | None = Field(None)
     notes: str | None = Field(None, max_length=1000)
+    clear_data_on_close: bool | None = Field(
+        None,
+        description=(
+            "Wipe this profile's browser data every time it closes, by any route. "
+            "Includes logged-in sessions. Omitted, the profile keeps what it had."
+        ),
+    )
     row_version: int | None = Field(
         None,
         description=(
@@ -179,6 +193,23 @@ class ProfileResponse(BaseModel):
             "never drawn one. Written by the launch; it cannot be set through the API."
         ),
     )
+    clear_data_on_close: bool = Field(
+        False,
+        description=(
+            "When true this profile's browser data is wiped every time it closes, "
+            "by any route: the manager's close button, the window's X, a crash, and "
+            "the manager's own shutdown. Includes logged-in sessions. Off by default."
+        ),
+    )
+    wipe_pending: bool = Field(
+        False,
+        description=(
+            "True when a wipe was started and has not been seen to finish -- a "
+            "manager killed mid-wipe, or files still locked. The next launch "
+            "finishes it before opening. Written by the close and the launch; it "
+            "cannot be set through the API."
+        ),
+    )
     ublock_disabled: bool = Field(
         False,
         description=(
@@ -262,6 +293,8 @@ class ProfileResponse(BaseModel):
             proxy_config=profile.proxy.model_dump() if profile.proxy else None,
             proxy_paused=profile.proxy_paused,
             sticky_port=profile.sticky_port,
+            clear_data_on_close=profile.clear_data_on_close,
+            wipe_pending=profile.wipe_pending,
             ublock_disabled=profile.ublock_disabled,
             force_dark_mode=profile.force_dark_mode,
             fingerprint_mode=profile.fingerprint_mode,
