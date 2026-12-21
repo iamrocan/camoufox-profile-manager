@@ -401,14 +401,44 @@ async def test_a_rotating_profile_never_has_a_port_drawn_for_it(
 async def test_a_sticky_socks_profile_hands_the_drawn_port_to_the_browser(
     profile_manager, launches, proxy_wiring
 ):
-    """Review Focus 5: SOCKS skips the local relay, so this is the other path."""
+    """Review Focus 5: SOCKS skips the local relay, so this is the other path.
+
+    The start of the range is the first draw, so one launch cannot tell a drawn
+    port from the configured one. The second launch can: 13001 is not configured.
+    """
     profile = await profile_manager.create_profile(
-        name="p", proxy_config={**STICKY, "type": "socks5"}
+        name="p", proxy_config={**STICKY, "type": "socks5", "port": 13000}
     )
 
     await profile_manager.launch_browser(profile.id)
+    profile_manager.browser_sessions.active_sessions.clear()
+    await profile_manager.launch_browser(profile.id)
 
-    assert launches[0]["proxy"]["server"] == "socks5://gw.dataimpulse.com:10000"
+    assert launches[0]["proxy"]["server"] == "socks5://gw.dataimpulse.com:13000"
+    assert launches[1]["proxy"]["server"] == "socks5://gw.dataimpulse.com:13001"
+
+
+@pytest.mark.asyncio
+async def test_a_paused_sticky_profile_still_advances_its_port(
+    profile_manager, launches, proxy_wiring
+):
+    """Intended: a paused launch burns a port on purpose.
+
+    The relay exists so the proxy can be switched on while the browser runs, so
+    a launch that starts paused can become a proxied session minutes later. If
+    it skipped the draw, effective_proxy() would still carry the previous
+    launch's port and resuming would put this session on the previous session's
+    exit IP, which is exactly what sticky ports exist to prevent. One wasted
+    port in ten thousand is the price. Do not "fix" this.
+    """
+    profile = await profile_manager.create_profile(name="p", proxy_config=STICKY)
+    await profile_manager.launch_browser(profile.id)  # 10000
+    await profile_manager.set_proxy_paused(profile.id, True)
+
+    profile_manager.browser_sessions.active_sessions.clear()
+    await profile_manager.launch_browser(profile.id)
+
+    assert (await profile_manager.get_profile(profile.id)).sticky_port == 10001
 
 
 @pytest.mark.asyncio
