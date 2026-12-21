@@ -70,9 +70,14 @@ const EMPTY: FormState = {
 }
 
 /** The span a sticky proxy draws from, as the server computes it: 10000 ports, capped. */
+function isValidPort(port: string): boolean {
+  const n = Number(port)
+  return port.trim() !== '' && Number.isInteger(n) && n >= 1 && n <= 65535
+}
+
 function portRange(port: string): string {
+  if (!isValidPort(port)) return '—'
   const start = Number(port)
-  if (!start) return '—'
   return `${start} – ${Math.min(start + 9999, 65535)}`
 }
 
@@ -289,6 +294,8 @@ export function ProfileForm({ open, profile, groups, onClose, onSaved }: Props) 
     }
   }
 
+  const portInvalid = Boolean(form.proxyHost.trim()) && !isValidPort(form.proxyPort)
+
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault()
     if (!form.name.trim()) {
@@ -297,6 +304,11 @@ export function ProfileForm({ open, profile, groups, onClose, onSaved }: Props) 
     }
     if (form.geoMode === 'manual' && (!form.latitude || !form.longitude)) {
       toast('error', t('form.geoNeedsBoth'))
+      return
+    }
+
+    if (form.proxyHost.trim() && !isValidPort(form.proxyPort)) {
+      toast('error', t('form.proxyPortInvalid'))
       return
     }
 
@@ -633,7 +645,9 @@ export function ProfileForm({ open, profile, groups, onClose, onSaved }: Props) 
               value={form.proxyPort}
               onChange={(e) => set('proxyPort', e.target.value)}
               placeholder="8080"
+              aria-invalid={portInvalid}
             />
+            {portInvalid && <p className="text-danger">{t('form.proxyPortInvalid')}</p>}
           </div>
 
           <div className="col-span-2">

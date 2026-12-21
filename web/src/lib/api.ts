@@ -599,8 +599,8 @@ export function hasGeography(profile: Profile): boolean {
 }
 
 export function formatProxyString(
-  proxy?: ProxyConfig | null,
-  stickyPort?: number | null,
+  proxy: ProxyConfig | null | undefined,
+  stickyPort: number | null,
 ): string {
   if (!proxy || !proxy.host) return ''
   const scheme = proxy.type ? `${proxy.type}://` : ''

@@ -261,6 +261,7 @@ const en = {
   'form.proxyPortModeIncremental': 'Incremental',
   'form.proxyPortModeRandom': 'Random',
   'form.proxyPortRange': 'Port range',
+  'form.proxyPortInvalid': 'Enter a port between 1 and 65535.',
   'form.proxyUser': 'Username',
   'form.proxyPassword': 'Password',
   'form.socksAuthWarning':
@@ -777,6 +778,7 @@ const es: Record<MessageKey, string> = {
   'form.proxyPortModeIncremental': 'Incremental',
   'form.proxyPortModeRandom': 'Aleatorio',
   'form.proxyPortRange': 'Rango de puertos',
+  'form.proxyPortInvalid': 'Indica un puerto entre 1 y 65535.',
   'form.proxyUser': 'Usuario',
   'form.proxyPassword': 'Contraseña',
   'form.socksAuthWarning':

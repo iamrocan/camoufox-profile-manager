@@ -1211,7 +1211,7 @@ export default function ProfilesPage() {
  */
 function ProxyCell({ profile, checking }: { profile: Profile; checking: boolean }) {
   const t = useT()
-  const configured = formatProxyString(profile.proxy_config, profile.sticky_port) || '—'
+  const configured = formatProxyString(profile.proxy_config, profile.sticky_port ?? null) || '—'
   const check = profile.proxy_check
   const paused = Boolean(profile.proxy_config && profile.proxy_paused)
 
