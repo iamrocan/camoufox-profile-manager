@@ -683,7 +683,7 @@ export function ProfileForm({ open, profile, groups, onClose, onSaved }: Props) 
 
               <div>
                 <span className="field-label">{t('form.proxyPortRange')}</span>
-                <p className="field font-mono">{portRange(form.proxyPort)}</p>
+                <p className="font-mono text-ink">{portRange(form.proxyPort)}</p>
               </div>
             </>
           )}
@@ -727,7 +727,7 @@ export function ProfileForm({ open, profile, groups, onClose, onSaved }: Props) 
               type="button"
               className="btn"
               onClick={handleCheckProxy}
-              disabled={checkingProxy}
+              disabled={checkingProxy || portInvalid}
             >
               {checkingProxy ? (
                 <LoaderCircle size={13} className="animate-spin" />
